@@ -1,0 +1,50 @@
+# gitleaks base rules for every project (framework file, replaced by `agentctl update`).
+# Purpose: gitleaks' built-in secret rules plus personal-data rules (SPEC-003 R2.1).
+# Project-specific rules and allowlists go in the root `.gitleaks.toml`, which extends this file.
+# Confirmed false positives: add the fingerprint to `.gitleaksignore` (never the secret itself).
+title = "project_template base rules"
+
+[extend]
+useDefault = true
+
+# Files that only hold content hashes (framework install state, rule lock, dependency locks).
+# Their hex digests next to paths such as `secret_rules.py` look like keys to gitleaks'
+# generic-api-key rule and blocked every new project's first push (ISSUE-007).
+[[allowlists]]
+description = "hash-only lock files"
+paths = [
+  '''(^|/)\.agents/framework\.lock$''',
+  '''(^|/)docs/standards/rules\.lock\.json$''',
+  '''(^|/)uv\.lock$''',
+  '''(^|/)pnpm-lock\.yaml$''',
+]
+
+[[rules]]
+id = "pii-email"
+description = "Email address (blocks in public repos, warns in private ones)"
+# RE2 has no lookbehind: the first group stands in for `(?<![\w.+\\-])` of secret_rules.EMAIL_RE, so
+# `"a\n@mcp.tool"` in source code is not read as an address made of the `n` and `@mcp.tool` (ISSUE-008).
+regex = '''(?:^|[^A-Za-z0-9._%+\\-])([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})'''
+secretGroup = 1
+keywords = ["@"]
+tags = ["pii", "email"]
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = [
+  '''(?i)@(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net|edu)|test|localhost|invalid|users\.noreply\.github\.com|anthropic\.com)$''',
+  '''(?i)^(?:no-?reply|user|name|you|your-name|someone|test)@''',
+  '''(?i)\.(?:md|py|js|ts|tsx|json|toml|txt|html|css|ya?ml|sh|png|jpg|svg|lock)$''',
+]
+
+[[rules]]
+id = "pii-phone-tw"
+description = "Taiwan mobile phone number"
+regex = '''\b09\d{2}[- ]?\d{3}[- ]?\d{3}\b'''
+keywords = ["09"]
+tags = ["pii", "phone"]
+
+[[rules]]
+id = "pii-national-id-tw"
+description = "Taiwan national ID number"
+regex = '''\b[A-Z][12]\d{8}\b'''
+tags = ["pii", "national-id"]

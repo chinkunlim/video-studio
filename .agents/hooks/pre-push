@@ -3,15 +3,25 @@
 # pre-push — version-controlled git hook (installed via `git config core.hooksPath .agents/hooks`)
 #
 # Purpose:
-#   Local-first workflow: nothing leaves this computer unless the user explicitly agreed.
-#   A plain `git push` is blocked; the push goes through only with ALLOW_PUSH=1, which
-#   `agentctl commit --push` / `closeout --push` set after the user said yes.
+#   1. Local-first workflow: nothing leaves this computer unless the user explicitly agreed.
+#      A plain `git push` is blocked; the push goes through only with ALLOW_PUSH=1, which
+#      `agentctl commit --push` / `closeout --push` set after the user said yes. [RULE-CORE-010]
+#   2. Every outgoing commit is scanned for secrets and personal data (gitleaks, or the
+#      built-in fallback rules when gitleaks is missing). [RULE-SEC-001] [RULE-SEC-002]
 #
 # Manual push after approving it yourself: ALLOW_PUSH=1 git push
 # =============================================================================
-if [ "${ALLOW_PUSH:-0}" = "1" ]; then
-  exit 0
+# shellcheck source=_framework.sh
+. "$(dirname "$0")/_framework.sh"
+if [ "${ALLOW_PUSH:-0}" != "1" ]; then
+  fw_has rule_registry.py && fw_run rule_registry.py hit pre-push:consent >/dev/null 2>&1 || true
+  echo "❌ [PRE-PUSH BLOCKED] [RULE-CORE-010] This project is local-first: push only after the user explicitly agrees."
+  echo "   Approved?  ALLOW_PUSH=1 git push"
+  exit 1
 fi
-echo "❌ [PRE-PUSH BLOCKED] This project is local-first: push only after the user explicitly agrees."
-echo "   Approved?  ALLOW_PUSH=1 git push"
-exit 1
+if ! fw_has push_scan.py; then
+  echo "❌ [PRE-PUSH BLOCKED] [RULE-SEC-001] Cannot run the secret scan (python3 or .agents/bin/push_scan.py missing)."
+  exit 1
+fi
+fw_require PRE-PUSH
+fw_run push_scan.py

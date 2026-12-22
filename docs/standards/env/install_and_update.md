@@ -1,6 +1,13 @@
 # 一鍵安裝與後期平滑更新規範 (One-Click Installation & Lifecycle Updates)
 
-> **任務載入時機**：專案環境初始化、封裝發布、編寫安裝腳本、規劃部署與更新流程時必讀。
+> **何時讀**：設計安裝、更新、資料遷移或寫 README 安裝段落時（由 `session-closeout` skill 載入）。
+
+## 規則
+
+- **RULE-ENV-020**：安裝流程一個指令完成：鎖定版本安裝套件、初始化 `.env`、建立 `DATA_DIR`、資料庫遷移；不污染主機全域環境（核心規則 RULE-CORE-014 的細節）。[人工]
+- **RULE-ENV-021**：更新流程不覆蓋或重設 `.env`，不動 `DATA_DIR` 的使用者檔案、log 與資料庫。[人工]
+- **RULE-ENV-022**：資料庫結構調整一律用新的 Alembic 遷移檔；新增欄位要有預設值或允許 NULL，禁止重建表格造成資料遺失。[人工]
+- **RULE-ENV-023**：`README.md` 的安裝段落同時寫出一鍵安裝與更新指令。[檢查：scan:iron_laws]
 
 ---
 

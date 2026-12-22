@@ -10,7 +10,8 @@ Sub-commands:
     status    Handoff board, last handoff (goal / next step), recent summaries, uncommitted changes.
     pause     Leaving mid-task ("去上課"): note it on the board + WIP commit, e.g. pause "class break"
     task      Task cards: create / claim / handoff / done / list   (agent_task.py)
-    commit    Attributed local commit + CHANGELOG Unreleased        (auto_commit.py)
+    quick     Small change, short flow: claim a feature card and print the four TDD steps, e.g. quick "Fix date display"
+    commit    Attributed local commit + CHANGELOG fragment          (auto_commit.py)
     closeout  End-of-session: tests, session log, handoff, commit   (session-closeout skill)
     check     code-review-guard + layers + lint + type check + DB check + dependency check + tree (--evals: output quality)
     sync      Regenerate agent entry files, skills index and the directory tree
@@ -19,11 +20,27 @@ Sub-commands:
     graph     Dependency graph + layer violations (GRAPH_REPORT.md, on demand) (build_graph.py)
     audit     Agent audit report (AGENT_AUDIT_REPORT.md, on demand)  (audit_trail.py)
     conversations  Local transcript + summary records: list / prune  (conversations.py)
-    finish    Completion check; --tag releases Unreleased → vX.Y.Z   (finish.py)
+    finish    Completion check; --tag releases pending → vX.Y.Z      (finish.py)
     doctor    Verify / repair this computer's setup                 (doctor.py)
+    test      Run tests; --changed runs only those related to the changes (test_cmd.py)
+    runs      Progress, heartbeat and stuck runs of long jobs (runs_cmd.py)
     update    Update framework files from the template              (update_framework.py)
     migration Legacy migration progress / acceptance (--verify)     (legacy-migration skill)
     scan      Comprehensive architecture & template compliance scan (scan_compliance.py)
+    scale     Project scale: show / set feature|module|system (scale_cmd.py, ADR-006)
+    skill     Skill drafts from closeout: list / promote <name> (skill_cmd.py)
+    resource  Scaffold a resource through every layer: resource new <name> (resource_new.py)
+    plan      Multi-role plan docs/plans/NNN-*.md for module/system work (multi-role-plan skill)
+    ci        GitHub Actions result of HEAD; --wait waits for it (ci_status.py, read-only)
+    inventory Feature inventory docs/architecture/FEATURES.md (feature_inventory.py)
+    release   preflight / prepare / push / publish / ship (release_tag.py; push and publish need --yes)
+    adr       Decisions: new / status / list            (state_cmd.py; new uses adr-issue-tracker)
+    issue     Known issues: new / status / list         (state_cmd.py)
+    spec      Specs: new / status / trace               (state_cmd.py, spec_trace.py)
+    roadmap   ROADMAP requirements: add / set           (state_cmd.py)
+    probe     Template only: scaffold a throwaway project and list its files (probe_cmd.py)
+    framework Where the framework is, run one of its scripts: path / exec (framework_cmd.py, SPEC-009)
+    records   Duplicate record numbers after parallel work: check / renumber <file> (records_cmd.py, SPEC-011)
 
 Framework scripts live in `.agents/bin/`; the project's `scripts/` folder only holds this
 command's thin launcher (`scripts/agentctl.py`) plus the project's own scripts.
@@ -36,31 +53,63 @@ Usage:
 from __future__ import annotations
 
 import json
+import os
 import re
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]  # .agents/bin/<script> -> project root
-SCRIPTS = ROOT / ".agents" / "bin"
+FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
+ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
+SCRIPTS = FW / "bin"
 SKILLS = ROOT / ".agents" / "skills"
 LIVE_START, LIVE_END = "<!-- LIVE_STATE_START -->", "<!-- LIVE_STATE_END -->"
+STATE_NOUNS = {"adr", "issue", "spec", "roadmap"}  # nouns whose verbs live in state_cmd.py (SPEC-007)
+LOCAL_COMMANDS = {"status", "sync", "check", "pause", "docs", "context", "help"}
 
 FORWARDED = {
-    "task": (SCRIPTS / "agent_task.py", "任務卡：create / claim / handoff / done / list"),
-    "commit": (SCRIPTS / "auto_commit.py", "署名 + CHANGELOG Unreleased + 秘密掃描的本機 commit"),
+    "task": (SCRIPTS / "agent_task.py", "任務卡：create / claim / handoff / done / defer / wait-user / list"),
+    "commit": (SCRIPTS / "auto_commit.py", "署名 + CHANGELOG 片段（changelog.d/）+ 秘密掃描的本機 commit"),
     "closeout": (SKILLS / "session-closeout" / "scripts" / "closeout_runner.py", "結束對話收尾"),
     "audit": (SCRIPTS / "audit_trail.py", "更新 / 查詢 Agent 溯源報告"),
     "conversations": (SCRIPTS / "conversations.py", "本機對話紀錄：list / prune --before <日期>"),
-    "finish": (SCRIPTS / "finish.py", "專案完成驗收（--tag：Unreleased → 新版本、升版、本機 tag）"),
+    "finish": (SCRIPTS / "finish.py", "專案完成驗收（--tag：Unreleased 與片段 → 新版本、升版、本機 tag）"),
     "doctor": (SCRIPTS / "doctor.py", "檢查並修復這台電腦的環境 (--fix)"),
+    "runs": (SCRIPTS / "runs_cmd.py", "長工作的進度、心跳與可能卡住的執行（DATA_DIR/runs/runs.db；--json、--tail）"),
+    "test": (SCRIPTS / "test_cmd.py", "執行測試；--changed 只跑和修改相關的測試（graphify → import），--json"),
     "update": (SCRIPTS / "update_framework.py", "從母版更新框架檔案 (--from <template>)"),
     "setup": (SCRIPTS / "setup_env.py", "建立 / 檢查隔離環境（--install / --check）"),
     "tree": (SCRIPTS / "update_tree.py", "更新目錄樹（--check：CI 檢查是否同步）"),
     "graph": (SCRIPTS / "build_graph.py", "依賴圖與分層違規（寫 GRAPH_REPORT.md）"),
     "migration": (SKILLS / "legacy-migration" / "scripts" / "migration_status.py", "舊專案遷移進度與驗收 (--verify)"),
-    "scan": (SKILLS / "compliance-scanner" / "scripts" / "scan_compliance.py", "全面掃描專案架構與母版合規性 (--fix / --json)"),
+    "scan": (SCRIPTS / "scan_compliance.py", "全面掃描專案架構與母版合規性 (--fix / --json)"),
+    "inventory": (SCRIPTS / "feature_inventory.py", "功能盤點：產生 docs/architecture/FEATURES.md（--check 比對）"),
+    "release": (SCRIPTS / "release_tag.py", "用 CHANGELOG 建立 GitHub Release；release push 一次推送分支與 tag 並等 CI（預設預覽，--yes 需使用者同意）"),
+    "skill": (SCRIPTS / "skill_cmd.py", "skill 草稿：list / promote <名稱>（先檢查可併入的 skill 與常駐上限；--yes 需使用者同意）"),
+    "resource": (SCRIPTS / "resource_new.py", "產生資源：HTTP＋MCP＋網頁＋服務＋測試一次建立（resource new <名稱>）"),
+    "plan": (SKILLS / "multi-role-plan" / "scripts" / "new_plan.py", "多角色計畫 docs/plans/NNN-*.md（--scope module|system）"),
+    "ci": (SCRIPTS / "ci_status.py", "目前 commit 的 GitHub Actions 結果（--wait 等到結束；只讀）"),
+    "records": (SCRIPTS / "records_cmd.py", "重複的紀錄編號：check / renumber <檔案>（平行工作合併後，SPEC-011）"),
+    "framework": (SCRIPTS / "framework_cmd.py", "框架的位置與執行框架腳本：path / exec <腳本>（SPEC-009）"),
+    "probe": (SCRIPTS / "probe_cmd.py", "母版專用：產生暫時的專案並列出檔案（--with api,db,web；--keep 保留）"),
+    "scale": (SCRIPTS / "scale_cmd.py", "專案規模：show / set <feature|module|system>（升級補範本，降級須 --reason）"),
 }
+
+
+def msg(key: str, **values: object) -> str:
+    """A framework message in the project's language (SPEC-017).
+
+    Args:
+        key: Message key in `.agents/lib/messages.py`.
+        **values: Values for the message's fields.
+
+    Returns:
+        The message text.
+    """
+    sys.path.insert(0, str(FW / "lib"))
+    import messages  # noqa: E402
+
+    return messages.t(key, ROOT, **values)
 
 
 def run_script(script: Path, args: list[str]) -> int:
@@ -74,7 +123,7 @@ def run_script(script: Path, args: list[str]) -> int:
         The script's exit code (1 when the script is not installed).
     """
     if not script.exists():
-        print(f"❌ 找不到 {script.relative_to(ROOT)}（此專案可能未安裝該 skill / 腳本）", file=sys.stderr)
+        print(msg("agentctl.script_missing", script=script.relative_to(ROOT)), file=sys.stderr)
         return 1
     return subprocess.run([sys.executable, str(script), *args], cwd=ROOT, check=False).returncode
 
@@ -83,7 +132,7 @@ def print_board() -> None:
     """Print the live section of `.agents/handoff/LATEST.md`."""
     handoff = ROOT / ".agents" / "handoff" / "LATEST.md"
     if not handoff.exists():
-        print("（尚無交接看板 .agents/handoff/LATEST.md）")
+        print(msg("status.no_board"))
         return
     text = handoff.read_text(encoding="utf-8")
     live = text.split(LIVE_START, 1)[-1].split(LIVE_END, 1)[0] if LIVE_START in text else text[:1500]
@@ -97,7 +146,7 @@ def print_last_handoff() -> None:
     timeline = text.split(LIVE_END, 1)[-1]
     entries = [e for e in timeline.split("\n### ")[1:] if e.strip()]
     if entries:
-        print("\n### 🕘 上一次的交接紀錄（目標、下一步）\n")
+        print(msg("status.last_handoff"))
         print("### " + entries[0].strip())
 
 
@@ -126,39 +175,229 @@ def print_recent_sessions(limit: int = 3) -> None:
     """
     folder = ROOT / ".agents" / "conversations"
     logs = sorted(folder.glob("*-summary.md"), reverse=True)[:limit] if folder.exists() else []
-    print("\n### 🗂️ 最近的對話摘要（本機）")
+    print(msg("status.recent_sessions"))
     for p in logs:
         print(f"- {p.relative_to(ROOT).as_posix()}")
     if logs:
         next_steps = section_of(logs[0].read_text(encoding="utf-8"), "下一步")
         if next_steps:
-            print(f"\n最新摘要的「下一步」：\n{next_steps}")
+            print(msg("status.latest_next", steps=next_steps))
     else:
-        print("- (這台電腦尚無；其他電腦的進度請看上方交接看板)")
+        print(msg("status.no_sessions"))
+
+
+def head_commit() -> str:
+    """Read the latest commit when asked, instead of storing it on the board (SPEC-008 R6).
+
+    Returns:
+        `<short-sha> <subject>`, or `-` without commits.
+    """
+    res = subprocess.run(["git", "log", "-1", "--pretty=format:%h %s"], cwd=ROOT, capture_output=True, text=True)
+    return res.stdout.strip()[:100] or "-"
 
 
 def print_git_summary() -> None:
-    """Print the current branch and the number of uncommitted files."""
+    """Print the current branch, the latest commit and the number of uncommitted files."""
     branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     status = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout
     changed = len([ln for ln in status.splitlines() if ln.strip()])
-    print(f"\n### 🌿 Git：分支 `{branch or '-'}`，未提交檔案 {changed} 個")
+    print(msg("status.git_line", branch=branch or "-", head=head_commit(), changed=changed))
 
 
-def cmd_status() -> int:
+def framework_version() -> str:
+    """Read the framework version: `framework.lock` in a project, `FRAMEWORK_VERSION` in the template itself.
+
+    Returns:
+        Version string, or `?` when unknown (SPEC-003 R1.8).
+    """
+    lock = ROOT / ".agents" / "framework.lock"
+    if lock.exists():
+        return str(json.loads(lock.read_text(encoding="utf-8")).get("framework_version", "?"))
+    lib = FW / "lib" / "project_config.py"
+    if (ROOT / "src" / "project_template").is_dir() and lib.exists():
+        match = re.search(r'FRAMEWORK_VERSION\s*=\s*"([^"]+)"', lib.read_text(encoding="utf-8"))
+        if match:
+            return match.group(1)
+    return "?"
+
+
+def active_tasks() -> list[dict]:
+    """Load task cards that are not done.
+
+    Returns:
+        Task dicts (open, in progress, handed off, waiting for the user, deferred).
+    """
+    folder = ROOT / ".agents" / "tasks"
+    cards = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("TASK-*.json"))] if folder.exists() else []
+    return [c for c in cards if c.get("status", "open") != "done"]
+
+
+def last_next_step() -> str:
+    """Read the "下一步" line of the newest handoff entry.
+
+    Returns:
+        The text, or an empty string.
+    """
+    handoff = ROOT / ".agents" / "handoff" / "LATEST.md"
+    text = handoff.read_text(encoding="utf-8") if handoff.exists() else ""
+    entry = (text.split(LIVE_END, 1)[-1].split("\n### ")[1:] or [""])[0]
+    match = re.search(r"\*\*下一步\*\*[:：]\s*(.+)", entry)
+    return match.group(1).strip()[:200] if match else ""
+
+
+def feedback_backlog(limit: int = 20) -> str:
+    """In the template only: hint when tracked projects hold many undecided feedback rows (SPEC-003 R4.9).
+
+    Args:
+        limit: Rows above which the hint is shown.
+
+    Returns:
+        Hint line, or "" (not the template, or few open rows).
+    """
+    registry = ROOT / ".local" / "projects.json"
+    if not registry.is_file() or not (ROOT / "scripts" / "hub.py").is_file():
+        return ""
+    registered = [Path(r["path"]) if Path(r["path"]).is_absolute() else ROOT.parent / r["path"]
+                  for r in json.loads(registry.read_text(encoding="utf-8"))]
+    siblings = [p for p in ROOT.parent.iterdir() if p.is_dir()]  # same folders `hub.py feedback-consolidate` reads
+    total = 0
+    for project in {p.resolve() for p in [*registered, *siblings] if p.is_dir()}:
+        fb = project / "docs" / "TEMPLATE_FEEDBACK.md"
+        if fb.is_file():
+            total += sum(1 for ln in fb.read_text(encoding="utf-8").splitlines() if ln.startswith("| 2") and "待決定" in ln.rsplit("|", 2)[-2])
+    return f"💡 追蹤專案共有 {total} 條待決定的回饋：說「整理回饋」或執行 python3 scripts/hub.py feedback-consolidate" if total > limit else ""
+
+
+def roadmap_summary() -> str:
+    """One line about ROADMAP items in progress or waiting for the user (SPEC-003 R4.3).
+
+    Returns:
+        Summary line, or "" when there is no ROADMAP or nothing open.
+    """
+    sys.path.insert(0, str(FW / "lib"))
+    try:
+        import roadmap
+    except ImportError:
+        return ""
+    rows = roadmap.items(ROOT / "docs" / "ROADMAP.md")
+    doing = [r["id"] for r in rows if r["status"] == "進行中"]
+    testing = [r["id"] for r in rows if r["status"] == "待你測試"]
+    todo = sum(1 for r in rows if r["status"] == "待辦")
+    if not (doing or testing or todo):
+        return ""
+    return f"ROADMAP：進行中 {', '.join(doing) or '-'}；待你測試 {', '.join(testing) or '-'}；待辦 {todo} 項"
+
+
+def graph_staleness() -> str:
+    """Warn when the graphify graph is older than the last commit (RULE-COLLAB-014).
+
+    Returns:
+        A hint line, or "" when the graph is fresh or not built.
+    """
+    graph = ROOT / "graphify-out" / "graph.json"
+    if not graph.is_file():
+        return ""
+    last = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    if last.isdigit() and graph.stat().st_mtime < int(last):
+        return "⚠️ graphify 圖譜比最新的 commit 舊：先執行 `graphify update .`（只重新解析程式，不花 token）再用它查程式"
+    return ""
+
+
+def status_data() -> dict:
+    """The facts behind `status --brief`, for people and for `status --json` (SPEC-004 R3.2).
+
+    Returns:
+        `{"project", "framework_version", "branch", "head", "uncommitted", "tasks", "next_step"}`.
+    """
+    branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    changed = len([ln for ln in subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout.splitlines() if ln.strip()])
+    tasks = [{"id": t.get("id"), "status": t.get("status"), "title": t.get("title", "")} for t in active_tasks()]
+    return {"project": ROOT.name, "framework_version": framework_version(), "branch": branch or "-",
+            "head": head_commit(), "uncommitted": changed, "tasks": tasks, "next_step": last_next_step() or ""}
+
+
+def unfinished_lines(changed: int) -> list[str]:
+    """Uncommitted files grouped by task card, and the last session's snapshot when it never closed out.
+
+    Args:
+        changed: Number of uncommitted files.
+
+    Returns:
+        At most 5 lines.
+    """
+    sys.path.insert(0, str(FW / "lib"))
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import collab
+        import handover
+    except ImportError:  # a framework older than SPEC-011
+        return []
+    lines = []
+    status = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=ROOT, capture_output=True, text=True).stdout
+    paths = [ln[3:].split(" -> ")[-1].strip('"') for ln in status.splitlines() if ln.strip()]
+    snap = handover.read_wip(ROOT)
+    left = [f for files in (snap or {}).get("files", {}).values() for f in files if f in paths]
+    if left:  # only while some of those files are still uncommitted
+        lines.append(f"⚠️ 上一次對話沒有收尾：`{snap.get('agent')}`（{snap.get('event')}，{snap.get('saved_at')}），"
+                     f"還有 {len(left)} 個檔案沒提交；摘要在 docs/history/，接手前先確認")
+    if changed:
+        for key, files in list(collab.group_by_task(ROOT, paths).items())[:4]:
+            lines.append(f"  - {key if key != '-' else '沒有任務卡'}：{len(files)} 個（{', '.join(files[:3])}{' …' if len(files) > 3 else ''}）")
+    return lines
+
+
+def print_brief() -> None:
+    """Print at most 20 lines: version, git, active tasks, last next step (SPEC-003 R8.23)."""
+    data = status_data()
+    branch, changed, tasks = data["branch"], data["uncommitted"], data["tasks"]
+    print(f"# {ROOT.name} — status (framework v{data['framework_version']})")
+    print(msg("status.brief_git", branch=branch or "-", head=data["head"][:60], changed=changed))
+    for line in unfinished_lines(changed):  # SPEC-011 R12: whose files, and an unclosed last session
+        print(line)
+    print(msg("status.brief_tasks", count=len(tasks)) + (msg("status.brief_tasks_colon") if tasks else ""))
+    for task in tasks[:8]:
+        print(f"- {task.get('id')} `{task.get('status')}` {task.get('title', '')[:80]}")
+    waiting = sum(1 for t in tasks if t.get("status") == "waiting_user")
+    if waiting:
+        print(msg("status.waiting_user", count=waiting))
+    step = data["next_step"]
+    if step:
+        print(msg("status.next_step", step=step))
+    fb = feedback_backlog()
+    if fb:
+        print(fb)
+    road = roadmap_summary()
+    if road:
+        print(road)
+    stale = graph_staleness()
+    if stale:
+        print(stale)
+    print(msg("status.more"))
+
+
+def cmd_status(brief: bool = False, as_json: bool = False) -> int:
     """Show everything an agent needs at the start of a session.
+
+    Args:
+        brief: Print the ≤ 20-line summary used by the SessionStart hook.
+        as_json: Print the brief facts as JSON.
 
     Returns:
         Process exit code (always 0).
     """
-    lock = ROOT / ".agents" / "framework.lock"
-    version = json.loads(lock.read_text(encoding="utf-8")).get("framework_version", "?") if lock.exists() else "?"
+    if as_json:
+        print(json.dumps(status_data(), ensure_ascii=False))
+        return 0
+    if brief:
+        print_brief()
+        return 0
+    version = framework_version()
     print(f"# {ROOT.name} — agentctl status (framework v{version})\n")
     print_board()
     print_last_handoff()
     print_recent_sessions()
     print_git_summary()
-    print("\n👉 接手：agentctl task claim TASK-NNN --agent <名字>；新工作：agentctl task create \"標題\" --agent <名字>")
+    print(msg("status.claim_hint"))
     return 0
 
 
@@ -171,7 +410,7 @@ def cmd_pause(args: list[str]) -> int:
     Returns:
         Exit code of the commit.
     """
-    sys.path.insert(0, str(ROOT / ".agents" / "lib"))
+    sys.path.insert(0, str(FW / "lib"))
     sys.path.insert(0, str(SCRIPTS))
     import agent_task  # type: ignore
     from project_config import resolve_agent_identity  # noqa: E402
@@ -188,121 +427,52 @@ def cmd_pause(args: list[str]) -> int:
     if rc != 0:
         # Unfinished code may not pass the pre-commit checks yet; nothing is lost because the
         # work and the board note stay in this folder (agents take turns on the same machine).
-        print("⏸️ 未完成的程式還沒通過檢查，所以這次沒有 commit；改動與交接看板的紀錄都保留在工作區。"
-              "回來後 `agentctl status` 會列出未提交的檔案，補齊後再 commit。")
+        print(msg("pause.not_committed"))
     return 0
 
 
-def cmd_sync() -> int:
+def cmd_sync(args: list[str] | None = None) -> int:
     """Regenerate entry files, the skills index and the directory tree.
+
+    Args:
+        args: Options for `sync_agent_adapters.py` (`--prune`, `--dry-run`, `--yes`).
 
     Returns:
         0 when every generator succeeded, otherwise 1.
     """
-    results = [run_script(SCRIPTS / name, []) for name in ("sync_agent_adapters.py", "update_tree.py")]
+    results = [run_script(SCRIPTS / "sync_agent_adapters.py", list(args or [])), run_script(SCRIPTS / "update_tree.py", [])]
     return 0 if all(r == 0 for r in results) else 1
 
 
-def split_commands(command: str) -> list[str]:
-    """Split a shell command on top-level `&&` (parenthesised sub-shells stay whole).
-
-    Args:
-        command: Command such as `uv run mypy && (cd mobile && pnpm exec tsc --noEmit)`.
-
-    Returns:
-        The parts, stripped.
-    """
-    parts, depth, current = [], 0, ""
-    i = 0
-    while i < len(command):
-        ch = command[i]
-        depth += {"(": 1, ")": -1}.get(ch, 0)
-        if depth == 0 and command.startswith("&&", i):
-            parts.append(current.strip())
-            current, i = "", i + 2
-            continue
-        current += ch
-        i += 1
-    return [p for p in [*parts, current.strip()] if p]
-
-
-def missing_tool_hint(part: str) -> str:
-    """Tell why one command part cannot run yet (its project-local tools are not installed).
-
-    Args:
-        part: One part from `split_commands()`.
-
-    Returns:
-        A hint, or an empty string when the part can run.
-    """
-    if "uv run" in part and not (ROOT / ".venv").exists():
-        return "尚未建立 .venv"
-    if "uv run" in part:
-        sys.path.insert(0, str(ROOT / ".agents" / "lib"))
-        from project_config import venv_moved  # noqa: E402
-
-        if venv_moved(ROOT):
-            return "專案資料夾移動過，.venv 要重建（python3 scripts/agentctl.py doctor --fix）"
-    folder = re.match(r"\(\s*cd\s+(\S+)\s*&&\s*pnpm\s", part)
-    if folder and not (ROOT / folder.group(1) / "node_modules").exists():
-        return f"尚未安裝 {folder.group(1)}/node_modules"
-    return ""
-
-
-def run_configured(name: str) -> int:
-    """Run a `[commands]` entry (`lint`, `typecheck`, `dbcheck`) from `.agents/project.toml`.
-
-    Parts whose project-local tools are missing (`uv run` without `.venv`, `(cd x && pnpm ...)`
-    without `x/node_modules`) are skipped with a hint, so `check` never creates environments
-    or downloads tools on its own; the other parts still run.
-
-    Args:
-        name: Key under `[commands]`.
-
-    Returns:
-        The command's exit code (0 when it is not configured or everything was skipped).
-    """
-    sys.path.insert(0, str(ROOT / ".agents" / "lib"))
-    from project_config import load_config  # noqa: E402
-
-    command = str(load_config(ROOT)["commands"].get(name, "")).strip()
-    runnable = []
-    for part in split_commands(command):
-        hint = missing_tool_hint(part)
-        if hint:
-            fix = "" if "doctor --fix" in hint else "（先執行 python3 scripts/agentctl.py setup --install）"
-            print(f"ℹ️ 略過 {name}（{part}）：{hint}{fix}")
-        else:
-            runnable.append(part)
-    if not runnable:
-        return 0
-    joined = " && ".join(runnable)
-    print(f"$ {joined}")
-    return subprocess.run(joined, shell=True, cwd=ROOT, check=False).returncode
-
-
 def cmd_check(args: list[str] | None = None) -> int:
-    """Run the quality gates without committing.
+    """Run the quality gates without committing (details in `.agents/bin/check_runner.py`).
 
     Args:
-        args: Extra flags; `--evals` also runs `[commands] evals`.
+        args: Flags passed to `check_runner.py` (`--verbose`, `--json`, `--changed`, `--tests`, `--no-cache`, `--evals`).
 
     Returns:
         0 when every gate passes, otherwise 1.
     """
-    results = [
-        run_script(SKILLS / "code-review-guard" / "scripts" / "review_guard.py", [str(ROOT)]),
-        run_script(SCRIPTS / "update_tree.py", []),  # local: refresh the tree; CI uses --check
-        run_script(SCRIPTS / "build_graph.py", []),  # layer direction (report is git-ignored)
-        run_configured("lint"),
-        run_configured("typecheck"),
-        run_configured("dbcheck"),
-    ]
-    if "--evals" in (args or []):
-        results.append(run_configured("evals"))
-    if (ROOT / "pyproject.toml").exists():
-        results.append(run_script(SCRIPTS / "setup_env.py", ["--check"]))
-    return 0 if all(r == 0 for r in results) else 1
+    return run_script(SCRIPTS / "check_runner.py", list(args or []))
+
+
+def scale_error() -> str:
+    """Validate `[project] scale` before any sub-command runs (SPEC-003 R0.1, S3).
+
+    Returns:
+        An error message, or "" when the value is valid (or the config cannot be read here).
+    """
+    sys.path.insert(0, str(FW / "lib"))
+    try:
+        import scale
+        from project_config import load_config
+    except ImportError:
+        return ""
+    try:
+        scale.project_scale(load_config(ROOT))
+    except scale.ScaleError as exc:
+        return f"❌ {exc}（請修正 .agents/project.toml，不會自動改成預設值）"
+    return ""
 
 
 def print_help() -> None:
@@ -321,20 +491,33 @@ def main(argv: list[str] | None = None) -> int:
         Process exit code.
     """
     args = list(sys.argv[1:] if argv is None else argv)
-    if not args or args[0] in ("-h", "--help", "help"):
+    if not args or args[0] in ("-h", "--help"):
         print_help()
         return 0
     command, rest = args[0], args[1:]
+    problem = scale_error()
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
+    if command in STATE_NOUNS or (command == "plan" and rest[:1] == ["done"]):  # SPEC-007 R2.2–R2.5
+        return run_script(SCRIPTS / "state_cmd.py", [command, *rest])
     if command in FORWARDED:
         return run_script(FORWARDED[command][0], rest)
+    if command == "quick":  # ROADMAP R-11: the short flow for small changes
+        return run_script(SCRIPTS / "agent_task.py", ["quick", *rest])
     if command == "check":
         return cmd_check(rest)
-    local = {"status": cmd_status, "sync": cmd_sync}
-    if command in local:
-        return local[command]()
+    if command in ("docs", "help"):  # SPEC-003 R8.6, R8.13, R8.14, R8.26
+        return run_script(SCRIPTS / "docs_tool.py", rest if command == "docs" else ["help", *rest])
+    if command == "context":  # `agentctl context report` (SPEC-003 R8.15)
+        return run_script(SCRIPTS / "docs_tool.py", ["context", *[a for a in rest if a != "report"]])
+    if command == "status":
+        return cmd_status("--brief" in rest, "--json" in rest)
+    if command == "sync":
+        return cmd_sync(rest)
     if command == "pause":
         return cmd_pause(rest)
-    print(f"❌ 未知的子指令：{command}", file=sys.stderr)
+    print(msg("agentctl.unknown_command", command=command), file=sys.stderr)
     print_help()
     return 2
 

@@ -1,6 +1,13 @@
 # 4 層虛擬測試體系與樣本驅動測試 (Virtual Testing & Fixture-Driven Standards)
 
-> **任務載入時機**：撰寫單元測試、整合測試、設計測試樣本或驗證功能時必讀。
+> **何時讀**：寫測試、設計測試資料、驗證外部服務解析時（由 `tdd-bugfix` skill 載入）。
+
+## 規則
+
+- **RULE-TEST-001**：單元測試不連網：解析外部網頁或 API 的邏輯一律讀 `tests/fixtures/` 的樣本檔。[檢查：review_guard:offline_test]
+- **RULE-TEST-002**：存入 `tests/fixtures/` 的樣本先去除金鑰與個資，單檔 ≤ 1 MB；外部格式改版時先寫 ISSUE、存新樣本、再改解析並補防回歸測試。[人工]
+- **RULE-TEST-003**：需要真實網路與金鑰的端對端測試放 `tests/e2e/`，明確執行，不可成為 `[commands] test` 或 `agentctl check` 的一部分。[人工]
+- **RULE-TEST-004**：會寫入使用者系統目錄的功能，經 `entrypoints/wiring.py` 的 `safe_user_path()` 解析；`APP_ENV=test` 時自動導向測試資料夾。[人工]
 
 ---
 

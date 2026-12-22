@@ -1,6 +1,12 @@
 # Code Review 零忽視與即時修復鐵律 (Zero-Tolerance Code Review Guard)
 
-> **任務載入時機**：編寫代碼、重構功能、執行 `agentctl check` 或準備 Commit 時必讀。
+> **何時讀**：`code-review-guard` 或 `agentctl check` 回報問題、需要重構時（由 `code-review-guard` skill 載入）。
+
+
+## 規則
+
+- **RULE-CODE-040**：`code-review-guard` 或 `agentctl check` 的任何警告與錯誤，必須在當次對話中修正，不可略過或延後（核心規則 RULE-CORE-015 的細節）。[人工]
+- **RULE-CODE-041**：禁止用假註解、註解掉檢查器或調高門檻來騙過檢查；確有架構限制時在 `[quality]` 或 `PROJECT_RULES.md` 明文豁免並寫依據。[人工]
 
 ---
 

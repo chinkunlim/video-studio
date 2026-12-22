@@ -1,6 +1,12 @@
 # iCloud 同步與外部儲存嚴格規範 (iCloud Synchronization Standards)
 
-> **任務載入時機**：使用者要求同步產出至 iCloud，或處理外部雲端備份時必讀。
+> **何時讀**：使用者要求同步或備份到 iCloud 時（由 `session-closeout` skill 載入）。
+
+## 規則
+
+- **RULE-ENV-010**：只有使用者在當次對話要求時才同步到 iCloud；不可把 iCloud 加進自動排程或預設流程。[人工]
+- **RULE-ENV-011**：只同步最終輸出；原始資料、除錯 log、暫存快照、對話逐字稿與資料庫檔不上傳 iCloud，也不在 iCloud 根目錄自建專案資料夾。[人工]
+- **RULE-ENV-012**：遇到 `Operation not permitted` 等錯誤時如實回報並提供指令或路徑，不可宣稱「已同步完成」。[人工]
 
 ---
 

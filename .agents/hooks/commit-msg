@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# =============================================================================
+# commit-msg — version-controlled git hook (installed via `git config core.hooksPath .agents/hooks`)
+#
+# Purpose:
+#   Blocks a commit that deletes a test file unless the message has a `Reason:` and a `Refs:`
+#   line (tests only grow; SPEC-003 R0.6, S23 — applies at every project scale).
+#   Only this hook can see the commit message, so the check lives here, not in pre-commit.
+# =============================================================================
+set -u
+# shellcheck source=_framework.sh
+. "$(dirname "$0")/_framework.sh"
+fw_has check_commit_msg.py || exit 0
+fw_require COMMIT-MSG
+if ! fw_run check_commit_msg.py "$1"; then
+  fw_has rule_registry.py && fw_run rule_registry.py hit commit-msg:test_removal >/dev/null 2>&1 || true
+  exit 1
+fi
+exit 0

@@ -31,7 +31,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -42,10 +42,36 @@ import sys
 SCRIPT_ROOT = Path(__file__).resolve().parents[4]
 # Markdown files kept up to date by tools (or by the template), not by the session's agent
 GENERATED_MD = {"CLAUDE.md", "GEMINI.md", ".github/copilot-instructions.md", "docs/architecture/PROJECT_TREE.md"}
-GENERATED_MD_PREFIXES = (".agents/", ".cursor/", ".windsurf/", "legacy/", "node_modules/")
+GENERATED_MD_PREFIXES = (".agents/", ".cursor/", ".windsurf/", "legacy/", "node_modules/", "docs/history/")  # history is written by hooks (SPEC-011)
 
 
-def find_root() -> Path:
+def framework_bin(root: Path) -> Path:
+    """Folder of the framework scripts, next to the library `framework_lib` finds (SPEC-009, SPEC-011).
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        `root/.agents/bin`, or the shared copy's `bin` in external mode.
+    """
+    return framework_lib(root).parent / "bin"
+
+
+def framework_lib(root: Path) -> Path:
+    """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        `root/.agents/lib`, or `$AGENTCTL_FRAMEWORK_DIR/lib` when the project keeps no copy.
+    """
+    own = root / ".agents" / "lib"
+    shared = os.environ.get("AGENTCTL_FRAMEWORK_DIR", "")
+    return own if own.is_dir() or not shared else Path(shared) / "lib"
+
+
+def find_root() -> Path:  # working directory first: a symlinked skill folder must not decide the root (Refs: ISSUE-004)
     """Locate the project root (working directory first, then script location).
 
     Returns:
@@ -58,6 +84,23 @@ def find_root() -> Path:
     return current
 
 
+def msg(key: str, **values: object) -> str:
+    """A framework message in the project's language (SPEC-017, ROADMAP R-10).
+
+    Args:
+        key: Message key in `.agents/lib/messages.py`.
+        **values: Values for the message's fields.
+
+    Returns:
+        The message text.
+    """
+    root = find_root()
+    sys.path.insert(0, str(framework_lib(root)))
+    import messages  # type: ignore
+
+    return str(messages.t(key, root, **values))
+
+
 def load_lib(root: Path):
     """Import the project's `project_config` module from `.agents/lib`.
 
@@ -67,7 +110,7 @@ def load_lib(root: Path):
     Returns:
         The imported module, or None when the framework library is missing.
     """
-    lib_dir = root / ".agents" / "lib"
+    lib_dir = framework_lib(root)
     if not lib_dir.exists():
         return None
     sys.path.insert(0, str(lib_dir))
@@ -122,7 +165,7 @@ def refresh_generated_docs(root: Path) -> None:
         root: Project root directory.
     """
     for name in ("sync_agent_adapters.py", "update_tree.py"):
-        script = root / ".agents" / "bin" / name
+        script = framework_bin(root) / name
         if script.exists():
             subprocess.run([sys.executable, str(script)], cwd=root, check=False)
 
@@ -152,14 +195,14 @@ def refresh_knowledge_graphs(root: Path) -> None:
     Args:
         root: Project root directory.
     """
-    build_graph = root / ".agents" / "bin" / "build_graph.py"
+    build_graph = framework_bin(root) / "build_graph.py"
     if build_graph.exists():
         subprocess.run([sys.executable, str(build_graph)], cwd=root, check=False)
     if os.environ.get("SKIP_GRAPHIFY") == "1":
         return
     graphify_bin = _resolve_graphify()
     if not graphify_bin:
-        print("ℹ️ 未安裝 graphify CLI，略過知識圖譜更新（可執行 uv tool install graphifyy）。")
+        print(msg("closeout.no_graphify"))
         return
     hook_lock = root / "graphify-out" / ".hook.lock"
     if hook_lock.is_dir():
@@ -177,13 +220,13 @@ def refresh_knowledge_graphs(root: Path) -> None:
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"⚠️ Graphify 同步更新失敗（不阻斷收尾）：{exc}")
+        print(msg("closeout.graphify_failed", error=exc))
         return
     if res.returncode == 0:
-        print("   ✅ Graphify 知識圖譜已同步更新（graphify-out/）")
+        print(msg("closeout.graphify_ok"))
         return
     tail = (res.stderr or res.stdout).strip().splitlines()[-3:]
-    print(f"⚠️ Graphify 同步更新返回碼 {res.returncode}（不阻斷收尾）：{' | '.join(tail)}")
+    print(msg("closeout.graphify_code", code=res.returncode, tail=" | ".join(tail)))
 
 
 def git_lines(root: Path, *args: str) -> list[str]:
@@ -224,17 +267,18 @@ def is_project_markdown(rel: str) -> bool:
     """
     if not rel.endswith(".md") or rel in GENERATED_MD or rel.startswith(GENERATED_MD_PREFIXES):
         return False
-    if rel.endswith("/_TEMPLATE.md"):
+    if rel.endswith(("/_TEMPLATE.md", "/CLAUDE.md", "/GEMINI.md")):  # nested agent files come from `sync` (SPEC-010 R6)
         return False
     return not rel.startswith("docs/standards/") or rel == "docs/standards/PROJECT_RULES.md"
 
 
-def session_changed_files(root: Path, lib) -> set[str]:
-    """Files changed in this session: uncommitted changes plus commits not pushed yet.
+def session_changed_files(root: Path, lib, since: str = "") -> set[str]:
+    """Files changed in this session: uncommitted changes, commits not pushed yet and commits since it started.
 
     Args:
         root: Repository root.
         lib: The `project_config` module (None when missing).
+        since: When the session started (ISO time); commits after it count even when already pushed (R-21).
 
     Returns:
         Repo-relative paths.
@@ -243,30 +287,52 @@ def session_changed_files(root: Path, lib) -> set[str]:
     upstream = upstream_of(root)
     if upstream:
         changed.update(git_lines(root, "diff", "--name-only", f"{upstream}..HEAD"))
+    if since:
+        changed.update(git_lines(root, "log", f"--since={since}", "--name-only", "--format="))
     return changed
 
 
-def report_markdown(root: Path, lib, notes: dict[str, str] | None = None) -> list[str]:
+def session_started_at(root: Path, agent: str) -> str:
+    """Find when this session started, from the agent's transcript (ROADMAP R-21).
+
+    Args:
+        root: Project root directory.
+        agent: Agent name (decides which agent's transcripts are searched first).
+
+    Returns:
+        ISO time, or "" when no transcript is found.
+    """
+    scripts_dir = framework_bin(root)
+    if not (scripts_dir / "conversations.py").exists():
+        return ""
+    sys.path.insert(0, str(scripts_dir))
+    import conversations  # type: ignore
+
+    return conversations.started_at(conversations.detect_transcript(agent))
+
+
+def report_markdown(root: Path, lib, notes: dict[str, str] | None = None, since: str = "") -> list[str]:
     """Print which project documents this session updated and check for missing docs.
 
     Args:
         root: Repository root.
         lib: The `project_config` module (None when missing).
         notes: Optional closeout notes dictionary (goal, decisions, issues).
+        since: When the session started; commits after it count as this session's (R-21).
 
     Returns:
         List of warning messages for missing required documents.
     """
     docs = sorted(rel for rel in git_lines(root, "ls-files", "--cached", "--others", "--exclude-standard", "*.md") if is_project_markdown(rel))
-    changed = session_changed_files(root, lib)
+    changed = session_changed_files(root, lib, since)
     code = [rel for rel in changed if not rel.endswith(".md") and not rel.startswith(".agents/")]
     updated = [rel for rel in docs if rel in changed]
     untouched = [rel for rel in docs if rel not in changed]
-    print(f"   本次修改 {len(code)} 個非文件檔案；已更新 {len(updated)} 份文件：")
+    print(msg("closeout.docs_updated", code=len(code), docs=len(updated)))
     for rel in updated:
         print(f"   ✅ {rel}")
     if untouched:
-        print("   以下文件本次沒有修改，請確認內容仍然正確（不正確就先更新再收尾）：")
+        print(msg("closeout.docs_untouched"))
         for rel in untouched:
             print(f"   📄 {rel}")
 
@@ -276,24 +342,47 @@ def report_markdown(root: Path, lib, notes: dict[str, str] | None = None) -> lis
         if issues_text and issues_text.lower() not in ("none", "-", "n/a", "無", "無。"):
             has_issue_doc = any(p.startswith("docs/known-issues/") and p != "docs/known-issues/_TEMPLATE.md" for p in changed)
             if not has_issue_doc:
-                warnings.append("⚠️ [文件防呆] 本次收尾填寫了錯誤根因 (--issues)，但 docs/known-issues/ 本次未新增/更新紀錄！")
-                print("   ⚠️ [文件防呆] 本次收尾填寫了錯誤根因 (--issues)，但 docs/known-issues/ 本次未新增/更新紀錄！")
-                print("      可執行：python3 .agents/skills/adr-issue-tracker/scripts/tracker_cli.py --add-issue <slug> --title \"...\"")
+                warnings.append(msg("closeout.issue_missing"))
+                print("   " + msg("closeout.issue_missing"))
+                print(msg("closeout.issue_hint"))
 
         decisions_text = (notes.get("decisions") or "").strip()
         arch_triggers = any(p in changed for p in (".agents/project.toml", "pyproject.toml")) or any(k in decisions_text for k in ("架構", "ADR", "重構", "選用", "分層", "決定"))
         if arch_triggers:
             has_adr_doc = any(p.startswith("docs/adr/") and p != "docs/adr/_TEMPLATE.md" for p in changed)
             if not has_adr_doc:
-                warnings.append("⚠️ [文件防呆] 本次涉及架構變更或重要決策，但 docs/adr/ 本次未新增/更新 ADR 紀錄！")
-                print("   ⚠️ [文件防呆] 本次涉及架構變更或重要決策，但 docs/adr/ 本次未新增/更新 ADR 紀錄！")
-                print("      可執行：python3 .agents/skills/adr-issue-tracker/scripts/tracker_cli.py --add-adr <slug> --title \"...\"")
+                warnings.append(msg("closeout.adr_missing"))
+                print("   " + msg("closeout.adr_missing"))
+                print(msg("closeout.adr_hint"))
 
-        if code and "CHANGELOG.md" not in updated:
-            warnings.append("⚠️ [文件防呆] 本次修改了程式碼，但 CHANGELOG.md 未在本次更新！")
-            print("   ⚠️ [文件防呆] 本次修改了程式碼，但 CHANGELOG.md 本次未更新（請確認是否需在 [Unreleased] 記錄）。")
+        for line in unrecorded_fixes(root):  # R-15: fixes made during the session that still have no ISSUE
+            print(f"   {line}")
+            if line.startswith("⚠️"):
+                warnings.append(line)
+        logged = "CHANGELOG.md" in updated or any(p.startswith("changelog.d/") for p in changed)  # SPEC-008 fragments
+        if code and not logged:
+            warnings.append(msg("closeout.changelog_missing"))
+            print(msg("closeout.changelog_hint"))
 
     return warnings
+
+
+def unrecorded_fixes(root: Path) -> list[str]:
+    """Fixes since the latest tag that still have no ISSUE, from the framework's `state_flow` (ROADMAP R-15).
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        Lines to print (empty when none, or when the framework scripts are missing).
+    """
+    scripts_dir = framework_bin(root)
+    if not (scripts_dir / "state_flow.py").exists():
+        return []
+    sys.path.insert(0, str(scripts_dir))
+    import state_flow  # type: ignore
+
+    return state_flow.unrecorded_lines(root)
 
 
 def push_to_remote(root: Path) -> int:
@@ -307,18 +396,17 @@ def push_to_remote(root: Path) -> int:
     """
     upstream = upstream_of(root)
     if not upstream:
-        print("⚠️ 這個分支沒有遠端分支（upstream），沒有推送。請先請使用者確認要推送到哪個 GitHub repo，"
-              "再執行 `ALLOW_PUSH=1 git push -u origin <分支>`。")
+        print(msg("closeout.no_upstream"))
         return 1
     pending = git_lines(root, "log", "--oneline", f"{upstream}..HEAD")
     if not pending:
-        print(f"✅ 沒有未推送的 commit（{upstream} 已是最新）。")
+        print(msg("closeout.up_to_date", upstream=upstream))
         return 0
     res = subprocess.run(["git", "push"], cwd=root, capture_output=True, text=True, check=False, env={**os.environ, "ALLOW_PUSH": "1"})
     if res.returncode != 0:
-        print(f"❌ 推送到 {upstream} 失敗（commit 已保留在本機）：\n{(res.stderr or res.stdout).strip()[-800:]}", file=sys.stderr)
+        print(msg("closeout.push_failed", upstream=upstream, output=(res.stderr or res.stdout).strip()[-800:]), file=sys.stderr)
         return 1
-    print(f"🚀 已推送 {len(pending)} 個 commit 到 {upstream}：")
+    print(msg("closeout.pushed", count=len(pending), upstream=upstream))
     for line in pending[:10]:
         print(f"   - {line}")
     return 0
@@ -344,53 +432,6 @@ def active_task_of(root: Path, agent: str) -> str:
         if data.get("status") == "in_progress" and data.get("agent") == agent and data.get("paths"):
             owned.append(str(data.get("id", "")))
     return owned[0] if len(owned) == 1 else ""
-
-
-def _path_matches_scope(rel: str, scopes: list[str]) -> bool:
-    """Check whether `rel` matches any path prefix in `scopes`.
-
-    Args:
-        rel: Repo-relative POSIX path.
-        scopes: Path prefixes listed on a task card.
-
-    Returns:
-        True when `rel` falls inside one of `scopes`.
-    """
-    norm = rel.strip("/")
-    for scope in scopes:
-        prefix = str(scope).strip("/")
-        if prefix and (norm == prefix or norm.startswith(prefix + "/")):
-            return True
-    return False
-
-
-def foreign_in_progress_files(root: Path, agent: str, changed: list[str]) -> list[tuple[str, str, str]]:
-    """Detect uncommitted files that belong to another agent's in-progress task card.
-
-    Args:
-        root: Project root directory.
-        agent: Current agent name.
-        changed: Uncommitted repo-relative paths in working tree.
-
-    Returns:
-        List of `(task_id, owner_agent, file_path)` conflicts.
-    """
-    folder = root / ".agents" / "tasks"
-    if not folder.exists() or not changed:
-        return []
-    conflicts: list[tuple[str, str, str]] = []
-    for f in sorted(folder.glob("TASK-*.json")):
-        try:
-            data = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        owner = str(data.get("agent", "")).strip()
-        scopes = list(data.get("paths", []))
-        if data.get("status") != "in_progress" or not owner or owner == agent or not scopes:
-            continue
-        task_id = str(data.get("id", f.stem))
-        conflicts.extend((task_id, owner, rel) for rel in changed if _path_matches_scope(rel, scopes))
-    return conflicts
 
 
 def first_line(text: str, fallback: str = "-") -> str:
@@ -460,7 +501,7 @@ def write_conversation_record(root: Path, agent: str, summary: str, transcript: 
     Returns:
         Tuple of (transcript path, summary path), or None when the tool is not installed.
     """
-    scripts_dir = root / ".agents" / "bin"
+    scripts_dir = framework_bin(root)
     if not (scripts_dir / "conversations.py").exists():
         return None
     sys.path.insert(0, str(scripts_dir))
@@ -478,7 +519,7 @@ def append_handoff(root: Path, agent: str, notes: dict[str, str], record: tuple[
         notes: Dict with `goal`, `issues`, `next`, `note` texts (one line of each is kept).
         record: Local transcript / summary paths (named for this computer only).
     """
-    scripts_dir = root / ".agents" / "bin"
+    scripts_dir = framework_bin(root)
     if not (scripts_dir / "agent_task.py").exists():
         return
     sys.path.insert(0, str(scripts_dir))
@@ -496,7 +537,7 @@ def append_handoff(root: Path, agent: str, notes: dict[str, str], record: tuple[
     agent_task.update_handoff_file(event_title="Session Closeout (結束對話收尾)", agent=agent, bullets=bullets, root=root)
 
 
-def commit_and_report(root: Path, agent: str, model: str, paths: list[str] | None = None) -> int:
+def commit_and_report(root: Path, agent: str, model: str, paths: list[str] | None = None, force_all: bool = False) -> int:
     """Commit remaining changes (pushing is done afterwards by `push_to_remote()`).
 
     Args:
@@ -504,21 +545,45 @@ def commit_and_report(root: Path, agent: str, model: str, paths: list[str] | Non
         agent: Agent closing the session.
         model: Model name for the commit trailer (may be empty).
         paths: Optional path prefixes limiting which modified files are committed.
+        force_all: Commit other agents' in-progress files too (closeout --force-all).
 
     Returns:
         Exit code of `auto_commit.py` (0 when it is not installed).
     """
-    auto_commit = root / ".agents" / "bin" / "auto_commit.py"
+    auto_commit = framework_bin(root) / "auto_commit.py"
     if not auto_commit.exists():
         return 0
     cmd = [sys.executable, str(auto_commit), "--closeout", "--agent", agent]
     cmd += ["--model", model] if model else []
     if paths:
         cmd += ["--paths", *paths]
+    elif force_all:  # the agent confirmed taking over the other tasks' files (SPEC-011 R6)
+        cmd += ["--force-all"]
     else:
         task = active_task_of(root, agent)
         cmd += ["--task", task] if task else []
     return subprocess.run(cmd, cwd=root, check=False, env={**os.environ, "SKIP_GRAPHIFY_HOOK": "1"}).returncode
+
+
+def save_history(root: Path, agent: str, summary: str, name: str) -> Path | None:
+    """Put the closeout summary in `docs/history/` (tracked) and forget the WIP snapshot (SPEC-011 R13).
+
+    Args:
+        root: Project root directory.
+        agent: Agent closing the session.
+        summary: Summary Markdown.
+        name: File stem of the local record.
+
+    Returns:
+        The history file, or None when the framework predates SPEC-011.
+    """
+    sys.path.insert(0, str(framework_bin(root)))
+    try:
+        import handover  # type: ignore
+    except ImportError:
+        return None
+    handover.clear_wip(root)
+    return handover.write_history(root, name, agent, summary, "closeout")
 
 
 def _guard_foreign_tasks(root: Path, agent: str, lib, args: argparse.Namespace) -> int:
@@ -536,14 +601,69 @@ def _guard_foreign_tasks(root: Path, agent: str, lib, args: argparse.Namespace) 
     if args.paths or getattr(args, "force_all", False) or lib is None:
         return 0
     uncommitted = [p for _, p in lib.git_changed_files(root)]
-    conflicts = foreign_in_progress_files(root, agent, uncommitted)
+    sys.path.insert(0, str(framework_lib(root)))
+    import collab  # type: ignore  # same check as `agentctl commit` (SPEC-011 R6)
+
+    conflicts = collab.foreign_in_progress_files(root, agent, uncommitted)
     if not conflicts:
         return 0
-    print("❌ 偵測到工作區內有屬於其他 Agent 進行中任務的檔案，已中止收尾以避免互相覆寫：", file=sys.stderr)
+    print(msg("closeout.foreign_files"), file=sys.stderr)
     for task_id, owner, rel in conflicts[:10]:
         print(f"   • {task_id} (@{owner}) ➔ {rel}", file=sys.stderr)
-    print("💡 請使用 `--paths <你的檔案...>` 只收尾自己的修改，或確認已接手後加 `--force-all`。", file=sys.stderr)
+    print(msg("closeout.foreign_hint"), file=sys.stderr)
     return 1
+
+
+def habits_lib(root: Path):
+    """Import the habit library from the project's `.agents/lib`.
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        The `habits` module.
+    """
+    sys.path.insert(0, str(framework_lib(root)))
+    import habits  # type: ignore
+
+    return habits
+
+
+def file_habits(root: Path, raw: list[str], record: tuple[Path, Path] | None) -> None:
+    """Classify-and-file step: write each habit where it belongs and print what the user must decide (R4.9).
+
+    Args:
+        root: Project root directory.
+        raw: `--habit category:text` values.
+        record: `(transcript, summary)` paths of this session, used as the source.
+    """
+    summary = record[1].relative_to(root).as_posix() if record else "（本機沒有對話紀錄）"
+    report = habits_lib(root).apply_habits(root, raw, f"對話 {date.today().isoformat()} / {summary}")
+    print(msg("closeout.habits"))
+    for category, dest, text in report.written:
+        print(f"   ✅ [{category}] {text[:50]} → {dest}")
+    for text, reason in report.skipped:
+        print(f"   ⏭️ {text[:50]}：{reason}")
+    for text, reason in report.to_user:
+        print(msg("closeout.habit_ask", text=text[:50], reason=reason))
+
+
+def docs_must_fix(root: Path) -> bool:
+    """Whether `agentctl docs check` reports anything that must be fixed (SPEC-003 R4.4, S11).
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        True when closeout must stop (the findings are printed).
+    """
+    script = framework_bin(root) / "docs_check.py"
+    if not script.is_file():
+        return False
+    res = subprocess.run([sys.executable, str(script)], cwd=root, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        print(res.stdout)
+    return res.returncode != 0
 
 
 def run_closeout(root: Path, args: argparse.Namespace) -> int:
@@ -562,27 +682,36 @@ def run_closeout(root: Path, args: argparse.Namespace) -> int:
     print("=" * 68 + f"\n🏁 Session Closeout — Agent: {agent}\n" + "=" * 68)
     if _guard_foreign_tasks(root, agent, lib, args) != 0:
         return 1
+    try:
+        for raw in getattr(args, "habit", []):
+            habits_lib(root).parse(raw)
+    except ValueError as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        return 2
+    if docs_must_fix(root):
+        print(msg("closeout.docs_must_fix"), file=sys.stderr)
+        return 1
 
-    print("\n[1/7] 🧪 執行測試與 Code Review Guard...")
+    print(msg("closeout.step1"))
     if run_tests(root, cfg) != 0:
-        print("❌ 測試未通過，已中止收尾。請先修復失敗的測試。", file=sys.stderr)
+        print(msg("closeout.tests_failed"), file=sys.stderr)
         return 1
     if run_review_guard(root) != 0:
-        print("❌ Code Review Guard 偵測到 CRITICAL 違規，已中止收尾。", file=sys.stderr)
+        print(msg("closeout.guard_failed"), file=sys.stderr)
         return 1
 
-    print("\n[2/7] 🌳 更新入口檔、目錄樹與知識圖譜...")
+    print(msg("closeout.step2"))
     refresh_generated_docs(root)
     refresh_knowledge_graphs(root)
 
-    print("\n[3/7] 📚 檢查 Markdown 文件...")
+    print(msg("closeout.step3"))
     doc_notes = {"goal": args.goal, "decisions": args.decisions, "issues": args.issues}
-    doc_warnings = report_markdown(root, lib, doc_notes)
+    doc_warnings = report_markdown(root, lib, doc_notes, session_started_at(root, agent))
     if getattr(args, "strict_docs", False) and doc_warnings:
-        print("❌ --strict-docs 已啟用，文件檢查未通過，中止收尾。", file=sys.stderr)
+        print(msg("closeout.strict_docs"), file=sys.stderr)
         return 1
 
-    print("\n[4/7] 📝 寫入本機對話紀錄（逐字稿 + 摘要，不進 git）...")
+    print(msg("closeout.step4"))
     changed = [p for _, p in lib.git_changed_files(root)] if lib else []
     notes = {
         "goal": args.goal,
@@ -593,23 +722,30 @@ def run_closeout(root: Path, args: argparse.Namespace) -> int:
         "note": args.note,
         "model": model,
     }
-    record = write_conversation_record(root, agent, build_summary(agent, notes, changed), args.transcript)
+    summary = build_summary(agent, notes, changed)
+    record = write_conversation_record(root, agent, summary, args.transcript)
     for path in record or ():
         print(f"   → {path.relative_to(root)}")
     if record:
-        print("   （摘要中的 TODO 請補完）")
+        print(msg("closeout.fill_todo"))
+        history = save_history(root, agent, summary, record[1].name.removesuffix("-summary.md"))
+        if history:
+            print(msg("closeout.history_path", path=history.relative_to(root)))
 
-    print("\n[5/7] 🤝 更新交接看板 .agents/handoff/LATEST.md...")
+    if getattr(args, "habit", []):
+        file_habits(root, args.habit, record)
+
+    print(msg("closeout.step5"))
     append_handoff(root, agent, notes, record)
 
-    print("\n[6/7] 🔒 本機 Commit...")
-    if commit_and_report(root, agent, model, args.paths) != 0:
-        print("❌ Commit 失敗，沒有推送。", file=sys.stderr)
+    print(msg("closeout.step6"))
+    if commit_and_report(root, agent, model, args.paths, getattr(args, "force_all", False)) != 0:
+        print(msg("closeout.commit_failed"), file=sys.stderr)
         return 1
     if args.no_push:
-        print("\n[7/7] ⏸️ 使用 --no-push：commit 保留在本機，沒有推送。")
+        print(msg("closeout.no_push"))
         return 0
-    print("\n[7/7] 🚀 推送到 GitHub...")
+    print(msg("closeout.step7"))
     return push_to_remote(root)
 
 
@@ -628,7 +764,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--goal", default="", help="本次對話目標")
     parser.add_argument("--decisions", default="", help="做了什麼、關鍵決策與理由")
     parser.add_argument("--issues", default="", help="遇到的錯誤、根因與修正方式")
-    parser.add_argument("--habits", default="", help="本次對話沉澱的使用者操作習慣與指示偏好")
+    parser.add_argument("--habits", default="", help="本次對話沉澱的使用者操作習慣與指示偏好（寫進摘要）")
+    parser.add_argument("--habit", action="append", default=[],
+                        help="分類好的習慣，可重複：project:… / template:… / check:… / skill:<名稱>:… / conflict:…（R4.9）")
     parser.add_argument("--next", default="", help="下一步建議")
     parser.add_argument("--note", default="", help="留給下一個 Agent 的一句話交接")
     parser.add_argument("--transcript", default="", help="對話匯出檔（非 Claude Code 時使用；Claude Code 自動讀取）")

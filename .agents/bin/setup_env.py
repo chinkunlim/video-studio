@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import importlib.util
 import re
 import shutil
@@ -31,8 +32,9 @@ import sys
 import sysconfig
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]  # .agents/bin/<script> -> project root
-sys.path.insert(0, str(ROOT / ".agents" / "lib"))
+FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
+ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
+sys.path.insert(0, str(FW / "lib"))
 
 # Import name -> PyPI name hints shown in `--check` output (never installed automatically; use `uv add`)
 IMPORT_HINTS = {
@@ -167,10 +169,11 @@ def local_module_names(source_roots: list[Path]) -> set[str]:
         source_roots: Directories to scan.
 
     Returns:
-        Names of packages and modules defined under the source roots (and `src/`).
+        Names of packages and modules defined under the source roots, `src/` and the framework
+        library `.agents/lib/` (imported directly, e.g. `import scale`).
     """
     names: set[str] = set()
-    for base in [*source_roots, ROOT / "src"]:
+    for base in [*source_roots, ROOT / "src", ROOT / ".agents" / "lib"]:
         if base.is_dir():
             names.add(base.name)
             names.update(p.stem for p in base.rglob("*.py"))

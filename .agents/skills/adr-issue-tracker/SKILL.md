@@ -8,40 +8,26 @@ description: >-
 
 # ADR & Known-Issues Tracker — 四向溯源知識庫管理員
 
-> **可執行工具**：[`scripts/tracker_cli.py`](scripts/tracker_cli.py)
+> **指令**：`agentctl adr ...`／`agentctl issue ...`（SPEC-007；底層是 [`scripts/tracker_cli.py`](scripts/tracker_cli.py)）
 
-本技能透過 `tracker_cli.py` 自動分配下一個 `ADR-NNN` 或 `ISSUE-NNN` 編號，建立獨立說明檔並同步更新 `docs/adr/DECISIONS.md` 與 `docs/known-issues/KNOWN_ISSUES.md` 總表。
+自動分配下一個 `ADR-NNN`／`ISSUE-NNN`，檔案與 `DECISIONS.md`／`KNOWN_ISSUES.md` 總表一起更新；改狀態也一次改兩處，不要手動編輯表格。
 
----
-
-## 1. 自動調用 Python 工具 (`tracker_cli.py`)
-
-1. 自動新增一筆架構決策 (ADR-NNN) 並寫入 DECISIONS.md 總表
+## 1. 指令
 
 ```bash
-python3 .agents/skills/adr-issue-tracker/scripts/tracker_cli.py \
-  --add-adr "sqlite-wal-lock" \
-  --title "採用 SQLite WAL 模式處理本機並發鎖" \
-  --summary "避免檔案鎖在高並發下產生競爭" \
-  --agent claude-code --task TASK-004
-
+python3 scripts/agentctl.py adr new sqlite-wal-lock --title "採用 SQLite WAL 模式" --summary "..." --decision "..." --agent claude-code --task TASK-004
+python3 scripts/agentctl.py adr new cache-v2 --title "..." --status Proposed
+python3 scripts/agentctl.py adr status ADR-010 Accepted
+python3 scripts/agentctl.py issue new webhook-302 --title "..." --summary "現象" --cause "根因" --fix "修正" --prevention "測試" --status open
+python3 scripts/agentctl.py issue status ISSUE-020 resolved
+python3 scripts/agentctl.py adr list
 ```
 
-2. 自動新增一筆已知問題 (ISSUE-NNN) 並寫入 KNOWN_ISSUES.md 總表 (狀態: open | mitigated | resolved)
+- `--status Proposed`：ADR 草稿，等使用者決定；ADR 狀態可用 `Proposed`、`Accepted`、`Deprecated`、`"Superseded by ADR-NNN"`。
+- ISSUE 狀態：`open`、`mitigated`、`resolved`；標 `resolved` 時，「防回歸」寫的測試檔與 `test_…` 名稱必須存在，否則拒絕（SPEC-010）。`--symptom`、`--test` 是 `--summary`、`--prevention` 的別名。`adr list`／`issue list` 一行一筆：編號、狀態、標題。
 
-```bash
-python3 .agents/skills/adr-issue-tracker/scripts/tracker_cli.py \
-  --add-issue "webhook-302-redirect" \
-  --title "Webhook 302 轉址導致重試風暴" \
-  --status resolved \
-  --summary "改用直接回傳 200 HTML 避免第三方不跟隨 302 轉址"
-
-```
-
-3. 列出目前所有 ADR 與 Known Issues 總表
-
-```bash
-python3 .agents/skills/adr-issue-tracker/scripts/tracker_cli.py
-```
+- `--roadmap`：同時在 `docs/ROADMAP.md` 開一個 `R-NN`；`--supersedes ADR-NNN`：舊 ADR 改成 `Superseded by <新編號>` 並互相連結。
+- 文件反向連結由 `agentctl commit` 與 `agentctl check` 自動補（也可 `agentctl docs fix`）；`agentctl docs check` 確認連結、索引與狀態（RULE-DOCS-010）。
+- `fix` 類 commit 沒有 `Refs: ISSUE-NNN` 時，`agentctl commit` 會提醒（RULE-CORE-004）；改到 ADR 相關的檔案時會列出那份 ADR（RULE-CORE-003）。
 
 新紀錄依照資料夾裡的 `_TEMPLATE.md` 產生（可自行修改範本）；產生的檔案會留下 `TODO` 欄位（方案比較、根因、防回歸測試），**Agent 必須補完**；並在相關程式碼加註 `Refs: ADR-NNN` / `Refs: ISSUE-NNN`。

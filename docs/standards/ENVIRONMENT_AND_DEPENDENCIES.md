@@ -1,7 +1,15 @@
 # 開發環境與依賴管理規範 (Environment & Dependencies)
 
-> **AI Agent 載入時機**：要安裝、升級或移除任何套件，要執行程式或工具，或要設定本機服務之前，**必須閱讀並遵守本文件**。
->
+> **何時讀**：安裝、升級或移除套件，執行工具，或設定本機服務前（由 `session-closeout` 與 `tdd-bugfix` skill 載入）。
+
+## 規則
+
+- **RULE-ENV-030**：`uv.lock` 與 `pnpm-lock.yaml` 要 commit；CI 用 `uv sync --locked`、`pnpm install --frozen-lockfile`。[人工]
+- **RULE-ENV-031**：`sudo`、修改家目錄設定檔（`~/.zshrc` 等）或任何全域安裝，先徵求使用者同意（核心規則 RULE-CORE-008 的細節）。[人工]
+- **RULE-ENV-032**：系統工具寫進專案的 `Brewfile`，用 `brew bundle` 安裝；不記錄就 `brew install`。[人工]
+- **RULE-ENV-033**：網址寫 `http://127.0.0.1:<port>`，不寫 `localhost`；不為了手機改綁 `0.0.0.0` 或用 `--lan`（核心規則 RULE-CORE-009 的細節）。[人工]
+- **RULE-ENV-034**：送到本機模型或外部服務的內容視為不可信任；含金鑰、個資或私有原始碼的內容不送到外部服務。[人工]
+
 > **原則**：主機只放「整台電腦共用一份」的工具（git、uv、nvm、gh、brew 安裝的系統程式）；專案用到的一切都裝在專案資料夾內，並由鎖定檔固定版本。主機本身的安裝步驟見 `00 init_dev_env` 的 macOS SOP，本文件只規範「在專案裡怎麼做」。
 
 ---
@@ -19,6 +27,7 @@
 | 常用 CLI 工具（非專案依賴） | `uv tool install <工具>` | `pip install <工具>` 到全域 |
 | 新增 Node 套件 | `pnpm add <套件>`、開發工具 `pnpm add -D <套件>` | `npm install`、`npm install -g`、`yarn` |
 | 執行專案內的 Node 工具 | `pnpm exec <工具>`、`pnpm run <script>` | `npx <工具>`、全域安裝 |
+| 只有 npm 版、沒有 PyPI 版的 CLI（Supabase、clasp…） | 專案內 `pnpm add -D <套件>`，用 `pnpm exec <指令>` 執行（uv 裝不到時一律這樣做） | `npm install -g`、`brew` 裝全域版、`uv tool install` 找替代品 |
 | 臨時執行一次 Node 工具 | `pnpm dlx <工具>` | `npx <工具>` |
 | 切換 Node 版本 | 在專案內 `nvm use`（讀 `.nvmrc`） | 改系統 Node |
 | 啟用 pnpm | `corepack enable`（版本由 `packageManager` 決定） | `npm install -g pnpm`、`pnpm setup` |
@@ -143,15 +152,7 @@ brew bundle --file Brewfile
 
 ## 7. 資料資料夾（DATA_DIR）與外部同步
 
-- 每個專案在 `.env` 設定 `DATA_DIR`。預設是**相對路徑** `../../projects-data/<專案>`（從專案資料夾算起：`projects/<專案>` 旁邊的 `projects-data/<專案>`），整個資料夾一起搬移時不用改設定。大型資料可以放外接硬碟，這時寫絕對路徑，例如 `/Volumes/<硬碟>/projects-data/<專案>`。
-- **不要把路徑寫死在程式裡**：程式只透過 config 拿 `DATA_DIR`；相對路徑一律從專案資料夾解析，不受執行指令時所在的資料夾影響。
-- **使用者導向目錄劃分與多版本隔離**：
-  - `output/` 應劃分為終端交付物（如 `releases/`）與子模組/階段產物，避免中間暫存與最終發布總檔混雜。
-  - 多輪測試或重複執行產出時，需有清晰版本命名（如 `_v01` 或 `run-YYYYMMDD-HHMM`），歷史版本放入 `archive/`，確保最新正式版清晰可辨。
-- **iCloud 同步嚴格規範**：
-  - 只有在使用者**當次**要求（或告知「不在電腦旁」）時才可使用 iCloud。
-  - 僅同步核心交付 output（如最終 PDF/報告），原稿、對話紀錄、中繼 log 嚴禁上傳。
-  - 存放路徑強制集中於 `project-data/<專案名稱>/`，嚴禁在 iCloud 根目錄自建獨立資料夾。
+- 預設路徑、程式取得路徑的方式與輸出目錄劃分見 [`env/data_dir_layout.md`](env/data_dir_layout.md)（RULE-ENV-001～006）；iCloud 同步見 [`env/icloud_rules.md`](env/icloud_rules.md)（RULE-ENV-010～012）。
 - **專案 `.env` 的 `DATA_DIR` 優先於終端機的環境變數**：Open WebUI 的安裝步驟會在 `~/.zshrc` 加 `export DATA_DIR="$HOME/open-webui-data"`，這個通用名稱不能把專案的資料導到別處。啟動 log 與 `agentctl doctor` 都會顯示實際使用的資料夾（doctor 也會提示忽略了哪個終端機設定）。其他設定（例如 `LOG_LEVEL`）仍是暫時設定的環境變數優先。
 - 建立標準子資料夾並檢查設定（`DATA_DIR` 在專案資料夾內時會警告）：
 
@@ -187,9 +188,6 @@ chmod 600 ~/.config/<專案>/credentials.json
 
 ---
 
-## 10. 一鍵安裝與後期平滑更新機制 (One-Click Installation & Lifecycle Updates)
+## 10. 一鍵安裝與後期平滑更新
 
-- **一鍵安裝**：專案交付時必須提供一鍵啟動/安裝腳本（例如 `./install.sh` 或 `python3 scripts/agentctl.py setup`），自動完成環境自檢、鎖定相依套件安裝（`uv sync` / `pnpm install`）、`.env` 建立、`DATA_DIR` 子目錄初始化與資料庫遷移。
-- **後期平滑更新**：必須規劃並於 `README.md` 記錄更新程序；更新時嚴禁覆蓋或清空使用者的 `.env` 與 `DATA_DIR` 歷史資料；資料庫結構調整必須相容升級。
-- 詳細規範見 [`docs/standards/env/install_and_update.md`](env/install_and_update.md)。
-
+見 [`env/install_and_update.md`](env/install_and_update.md)（RULE-ENV-020～023）。

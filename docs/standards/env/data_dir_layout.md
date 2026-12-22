@@ -1,14 +1,16 @@
 # DATA_DIR 資料目錄劃分與版本管理 (DATA_DIR Layout & Versioning)
 
-> **任務載入時機**：規劃檔案產出路徑、重組資料目錄、設計批次產出流程時必讀。
+> **何時讀**：規劃檔案產出路徑、重組資料目錄、設計批次流程時（由 `tdd-bugfix` skill 載入）。「資料和程式分開」是核心規則 `RULE-CORE-006`。
 
----
 
-## 1. 資料與程式嚴格分離原則
+## 規則
 
-- **不放在專案程式碼目錄內**：所有輸入檔案、輸出檔案、資料庫、中繼日誌皆存放於 `.env` 設定之 `DATA_DIR`（預設為相對於專案根目錄的 `../../projects-data/<專案>`）。
-- **透過 Config 取得路徑**：程式碼一律透過 `config.data_dir` 等屬性動態取得路徑，嚴禁寫死絕對路徑。
-- **專案內部只留小型樣本**：`tests/fixtures/` 僅允許小於 1 MB 的去識別化樣本。
+- **RULE-ENV-001**：`DATA_DIR` 預設為相對路徑 `../../projects-data/<專案>`（從專案資料夾算起），外接硬碟時寫絕對路徑；標準結構見下方。[人工]
+- **RULE-ENV-002**：程式只透過 config 取得路徑（`AppConfig.data_dir`、`input_dir`、`output_dir`、`needs_review_dir`、`state_dir`、`logs_dir`），其他層收參數；禁止寫死 `data/...` 或絕對路徑。[人工]
+- **RULE-ENV-003**：專案內只放程式、文件和小型去識別化樣本（`tests/fixtures/`、`evals/cases/`，每個 ≤ 1 MB）；pre-commit 擋 PDF、EPUB、壓縮檔、影音、資料庫與超過 10 MB 的檔案（文件型專案可設 `[quality] block_data_files = false`）。[檢查：pre-commit:data_files]
+- **RULE-ENV-004**：批次處理中單一項目失敗或信心不足時寫入 `needs_review/`（附原因）並繼續下一個，不中斷整批。[人工]
+- **RULE-ENV-005**：處理流程不修改 `input/` 的原始檔，產出一律寫到 `output/`。[人工]
+- **RULE-ENV-006**：正式交付放 `output/releases/`，中繼產物放 `output/modules/`，測試與重跑的歷史版本移到 `releases/archive/`。[人工]
 
 ---
 

@@ -16,14 +16,16 @@ Usage:
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
 from functools import lru_cache
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]  # .agents/bin/<script> -> project root
-sys.path.insert(0, str(ROOT / ".agents" / "lib"))
+FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
+ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
+sys.path.insert(0, str(FW / "lib"))
 
 from project_config import load_config  # noqa: E402
 from tree_annotations import ANNOTATIONS, IGNORE_NAMES  # noqa: E402
@@ -62,10 +64,11 @@ def is_hidden(entry: Path, rel_path: str) -> bool:
         rel_path: Its repo-relative path.
 
     Returns:
-        True for names in `IGNORE_NAMES` and git-ignored paths.
+        True for names in `IGNORE_NAMES`, git-ignored paths and CHANGELOG fragments (only `_TEMPLATE.md` is listed).
     """
     ignored = git_ignored_paths()
-    return entry.name in IGNORE_NAMES or rel_path in ignored or f"{rel_path}/" in ignored
+    fragment = rel_path.startswith("changelog.d/") and not entry.name.startswith("_")  # come and go per commit (ISSUE-023)
+    return entry.name in IGNORE_NAMES or fragment or rel_path in ignored or f"{rel_path}/" in ignored
 
 
 def generate_tree_lines(
@@ -181,8 +184,7 @@ def sync_agents_md(summary: str, check_only: bool) -> bool:
         return False
     agents_text = AGENTS_FILE.read_text(encoding="utf-8")
     if not TREE_BLOCK_RE.search(agents_text):
-        print("⚠️ AGENTS.md 缺少 `<!-- TREE_START -->` / `<!-- TREE_END -->` 標記，略過摘要樹更新。", file=sys.stderr)
-        return False
+        return False  # AGENTS.md no longer embeds a tree (SPEC-003 R8.6); PROJECT_TREE.md is the only tree
     updated = TREE_BLOCK_RE.sub(lambda m: m.group(1) + summary + m.group(2), agents_text)
     return _write_if_changed(AGENTS_FILE, updated, check_only)
 

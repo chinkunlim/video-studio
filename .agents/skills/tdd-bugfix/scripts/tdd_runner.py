@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -64,6 +65,20 @@ test("{name} (TDD RED phase)", () => {{
 '''
 
 SAMPLES = {"json": '{\n  "status": "ok",\n  "sample": true\n}\n', "html": "<html><body>Sample</body></html>\n"}
+
+
+def framework_lib(root: Path) -> Path:
+    """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        `root/.agents/lib`, or `$AGENTCTL_FRAMEWORK_DIR/lib` when the project keeps no copy.
+    """
+    own = root / ".agents" / "lib"
+    shared = os.environ.get("AGENTCTL_FRAMEWORK_DIR", "")
+    return own if own.is_dir() or not shared else Path(shared) / "lib"
 
 
 def find_root() -> Path:
@@ -128,7 +143,7 @@ def run_test_suite(root: Path) -> int:
     Returns:
         The test command's exit code.
     """
-    lib = root / ".agents" / "lib"
+    lib = framework_lib(root)
     command = ""
     if (lib / "project_config.py").exists():
         sys.path.insert(0, str(lib))
@@ -136,7 +151,7 @@ def run_test_suite(root: Path) -> int:
 
         command = str(project_config.load_config(root)["commands"].get("test", "")).strip()
     if not command:
-        command = "uv run python -m unittest discover -s tests -v" if detect_stack(root) == "python" else "node --test"
+        command = "uv run python -m unittest discover -s tests -t . -b" if detect_stack(root) == "python" else "node --test"
     print(f"$ {command}")
     return subprocess.run(command, shell=True, cwd=root, check=False).returncode
 

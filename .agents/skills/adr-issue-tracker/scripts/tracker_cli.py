@@ -22,8 +22,10 @@ from __future__ import annotations
 import argparse
 from datetime import date
 import logging
+import os
 from pathlib import Path
 import re
+import sys
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,20 @@ KINDS = {
     "adr": {"folder": "docs/adr", "index": "DECISIONS.md", "header": ADR_INDEX_HEADER, "fallback": FALLBACK_ADR, "prefix": "ADR"},
     "issue": {"folder": "docs/known-issues", "index": "KNOWN_ISSUES.md", "header": ISSUE_INDEX_HEADER, "fallback": FALLBACK_ISSUE, "prefix": "ISSUE"},
 }
+
+
+def framework_lib(root: Path) -> Path:
+    """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        `root/.agents/lib`, or `$AGENTCTL_FRAMEWORK_DIR/lib` when the project keeps no copy.
+    """
+    own = root / ".agents" / "lib"
+    shared = os.environ.get("AGENTCTL_FRAMEWORK_DIR", "")
+    return own if own.is_dir() or not shared else Path(shared) / "lib"
 
 
 def find_root() -> Path:
@@ -85,6 +101,24 @@ def next_number(folder: Path) -> int:
     """
     nums = [int(m.group(1)) for f in folder.glob("[0-9][0-9][0-9]-*.md") if (m := re.match(r"^(\d{3})-", f.name))]
     return max([0, *nums]) + 1
+
+
+def fill_section(content: str, heading: str, text: str) -> str:
+    """Replace the first paragraph under `## <heading>` with `text`, taken literally.
+
+    A function replacement keeps backslashes in `text` (regex notes such as `\\w`) as they are;
+    a plain replacement string would treat them as escapes and crash (ISSUE-008 follow-up).
+
+    Args:
+        content: Record text rendered from the template.
+        heading: Heading without `## `, e.g. `2. 根本原因`.
+        text: Paragraph to put under it.
+
+    Returns:
+        Updated record text.
+    """
+    pattern = rf"## {re.escape(heading)}\n\n[^\n#]+"
+    return re.sub(pattern, lambda _m: f"## {heading}\n\n{text}", content, count=1)
 
 
 def slugify(slug: str) -> str:
@@ -154,17 +188,16 @@ def create_record(root: Path, kind: str, args: argparse.Namespace) -> Path:
     content = render_record(folder, spec["fallback"], values)
     if kind == "issue":
         if getattr(args, "cause", None):
-            content = re.sub(r"## 2\. 根本原因\n\n[^\n#]+", f"## 2. 根本原因\n\n{args.cause}", content)
+            content = fill_section(content, "2. 根本原因", args.cause)
         if getattr(args, "fix", None):
-            fix_text = f"{args.fix}（相關程式碼註解加 `Refs: ISSUE-{num}`）"
-            content = re.sub(r"## 3\. 修正或規避方式\n\n[^\n#]+", f"## 3. 修正或規避方式\n\n{fix_text}", content)
+            content = fill_section(content, "3. 修正或規避方式", f"{args.fix}（相關程式碼註解加 `Refs: ISSUE-{num}`）")
         if getattr(args, "prevention", None):
-            content = re.sub(r"## 4\. 防回歸\n\n[^\n#]+", f"## 4. 防回歸\n\n{args.prevention}", content)
+            content = fill_section(content, "4. 防回歸", args.prevention)
     elif kind == "adr":
         if getattr(args, "decision", None):
-            content = re.sub(r"## 3\. 決策與理由\n\n[^\n#]+", f"## 3. 決策與理由\n\n{args.decision}", content)
+            content = fill_section(content, "3. 決策與理由", args.decision)
         if getattr(args, "consequences", None):
-            content = re.sub(r"## 4\. 影響與代價\n\n[^\n#]+", f"## 4. 影響與代價\n\n{args.consequences}", content)
+            content = fill_section(content, "4. 影響與代價", args.consequences)
 
     target.write_text(content, encoding="utf-8")
     link = f"[{spec['prefix']}-{num}]({target.name})"
@@ -176,6 +209,61 @@ def create_record(root: Path, kind: str, args: argparse.Namespace) -> Path:
     append_index_row(folder / spec["index"], spec["header"], row)
     logger.info("Created %s record: %s", kind.upper(), target)
     return target
+
+
+def link_roadmap(root: Path, record_id: str, title: str) -> str:
+    """Open a ROADMAP item for a new record (`--roadmap`, SPEC-003 R4.5).
+
+    Args:
+        root: Project root.
+        record_id: `ADR-NNN` or `ISSUE-NNN`.
+        title: Record title.
+
+    Returns:
+        The new `R-NN` id, or "" when the project has no ROADMAP.
+    """
+    road = root / "docs" / "ROADMAP.md"
+    if not road.is_file():
+        print("ℹ️ 沒有 docs/ROADMAP.md（system 級才有；agentctl scale set system 會補上），略過 --roadmap")
+        return ""
+    sys.path.insert(0, str(framework_lib(root)))
+    import roadmap
+
+    category = "決策" if record_id.startswith("ADR") else "問題"
+    ids = roadmap.append(road, [(category, f"{record_id} {cell(title)}")], f"{record_id} {date.today().isoformat()}")
+    return ids[0] if ids else ""
+
+
+def supersede(root: Path, old_id: str, new_id: str, new_file: Path) -> list[str]:
+    """Mark an ADR as superseded and list the ROADMAP items that mention it (`--supersedes`, R4.5).
+
+    Args:
+        root: Project root.
+        old_id: ADR being replaced, e.g. `ADR-003`.
+        new_id: The new ADR's id.
+        new_file: The new ADR file (gets a link back to the old one).
+
+    Returns:
+        ROADMAP lines that mention `old_id` (to review), empty when none.
+
+    Raises:
+        FileNotFoundError: When `old_id` does not exist.
+    """
+    folder = root / KINDS["adr"]["folder"]
+    old = next(folder.glob(f"{old_id[4:]}-*.md"), None)
+    if old is None:
+        raise FileNotFoundError(f"找不到 {old_id}")
+    text = re.sub(r"(\*\*狀態\*\*[：:]\s*)[^<\n]+", lambda m: f"{m.group(1)}Superseded by {new_id} ", old.read_text(encoding="utf-8"), count=1)
+    old.write_text(text.rstrip("\n") + f"\n\n- 已被 [{new_id}]({new_file.name}) 取代（{date.today().isoformat()}）。\n", encoding="utf-8")
+    index = folder / KINDS["adr"]["index"]
+    if index.is_file():
+        rows = index.read_text(encoding="utf-8").split("\n")
+        rows = [r.replace("Accepted", f"Superseded by {new_id}") if f"]({old.name})" in r else r for r in rows]
+        index.write_text("\n".join(rows), encoding="utf-8")
+    new_text = new_file.read_text(encoding="utf-8").rstrip("\n")
+    new_file.write_text(new_text + f"\n\n- 取代 [{old_id}]({old.name})。\n", encoding="utf-8")
+    road = root / "docs" / "ROADMAP.md"
+    return [ln for ln in road.read_text(encoding="utf-8").splitlines() if old_id in ln] if road.is_file() else []
 
 
 def print_indexes(root: Path) -> None:
@@ -214,14 +302,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent", default="", help="記錄者 Agent 名稱")
     parser.add_argument("--task", default="", help="相關任務編號")
     parser.add_argument("--list", action="store_true", help="列出總表")
+    parser.add_argument("--roadmap", action="store_true", help="同時在 docs/ROADMAP.md 開一個 R-NN 項目")
+    parser.add_argument("--supersedes", default="", metavar="ADR-NNN", help="新 ADR 取代這份舊 ADR（舊的改狀態並互相連結）")
     args = parser.parse_args(argv)
     root = find_root()
-    if args.add_adr:
-        print(f"✅ 已建立 {create_record(root, 'adr', args).relative_to(root)}（請補完 TODO）")
-    elif args.add_issue:
-        print(f"✅ 已建立 {create_record(root, 'issue', args).relative_to(root)}（請補完 TODO）")
-    else:
+    if not (args.add_adr or args.add_issue):
         print_indexes(root)
+        return 0
+    kind = "adr" if args.add_adr else "issue"
+    if args.supersedes and kind == "adr" and not next((root / KINDS["adr"]["folder"]).glob(f"{args.supersedes[4:]}-*.md"), None):
+        print(f"❌ 找不到 {args.supersedes}，沒有建立新的 ADR")
+        return 1
+    sys.path.insert(0, str(framework_lib(root)))
+    try:
+        import records_io  # number, file and index row in one lock (SPEC-011 R8)
+    except ImportError:  # a framework older than SPEC-011
+        records_io = None
+    if records_io is None:
+        target = create_record(root, kind, args)
+    else:
+        with records_io.records_lock(root):
+            target = create_record(root, kind, args)
+    record_id = f"{KINDS[kind]['prefix']}-{target.name[:3]}"
+    print(f"✅ 已建立 {target.relative_to(root)}（請補完 TODO）")
+    if args.roadmap:
+        rid = link_roadmap(root, record_id, args.title)
+        if rid:
+            print(f"🗺️ ROADMAP 新增 {rid}")
+    if args.supersedes and kind == "adr":
+        affected = supersede(root, args.supersedes, record_id, target)
+        print(f"🔁 {args.supersedes} 已標為 Superseded by {record_id}")
+        for line in affected:
+            print(f"   ⚠️ 受影響的 ROADMAP 項目，請檢查：{line}")
     return 0
 
 

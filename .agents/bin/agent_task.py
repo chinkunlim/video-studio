@@ -12,6 +12,7 @@ Commands:
                is still working on unless `--force`).
     handoff    Pause a task and record done items, remaining TODOs and blockers.
     done       Mark a task finished with a summary.
+    scope      Set or change a card's work scope (feature / module / system), with `--reason`.
     list       Print every task card.
     checklist  Create `.agents/tasks/TASK-NNN-checklist.md` for cross-session live verification.
 
@@ -19,7 +20,8 @@ Every command refreshes `.agents/handoff/LATEST.md`: a live board at the top plu
 timeline of the last 20 events (older events move to `.agents/handoff/ARCHIVE.md`).
 
 Usage:
-    python3 scripts/agentctl.py task create "Add login API" --paths src/app/services --agent claude-code
+    python3 scripts/agentctl.py task create "Add login API" --paths src/app/services --agent claude-code --scope module
+    python3 scripts/agentctl.py task scope TASK-001 feature --reason "only the date formatter changes"
     python3 scripts/agentctl.py task handoff TASK-001 --done-items "..." --todo-items "..." --to cursor
     python3 scripts/agentctl.py task claim TASK-001 --agent cursor
     python3 scripts/agentctl.py task done TASK-001 --summary "..."
@@ -28,28 +30,37 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
-from pathlib import Path
+import logging
+import os
 import re
 import subprocess
 import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]  # .agents/bin/<script> -> project root
-sys.path.insert(0, str(ROOT / ".agents" / "lib"))
+FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
+ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
+logger = logging.getLogger(__name__)
+sys.path.insert(0, str(FW / "lib"))
 
-from project_config import md_cell, resolve_agent_identity  # noqa: E402
+import records_io  # noqa: E402  (atomic writes + records lock, SPEC-011)
+import work_scope  # noqa: E402
+from project_config import load_config, md_cell, resolve_agent_identity  # noqa: E402
 
 LIVE_START = "<!-- LIVE_STATE_START -->"
 LIVE_END = "<!-- LIVE_STATE_END -->"
 TIMELINE_HEADER = "## 📜 交接與活動時間軸 (Handoff & Activity Timeline)"
-MAX_TIMELINE_ENTRIES = 20
-ACTIVE_STATUSES = ("in_progress", "handed_off", "open")
+MAX_TIMELINE_ENTRIES = 3  # older entries go to ARCHIVE.md so the board stays short (SPEC-003 R8.11)
+ACTIVE_STATUSES = ("in_progress", "handed_off", "open", "waiting_user", "deferred")
 STATUS_BADGES = {
     "in_progress": "🟢 `in_progress`",
     "handed_off": "🟠 `handed_off` (待接手)",
     "open": "⚪ `open`",
+    "waiting_user": "🔵 `waiting_user` (等使用者驗收)",
+    "deferred": "⏸ `deferred` (使用者決定暫停)",
 }
+PARK_STATUSES = {"defer": "deferred", "wait-user": "waiting_user"}
 BOARD_INTRO = (
     "> **AI Agent 開工必讀**：進入對話時請先閱讀下方「即時狀態看板」，確認上一位 Agent 的完成進度、"
     "待接手任務 (`handed_off`) 與注意事項；詳細過程請看本機的 `.agents/conversations/`。"
@@ -155,8 +166,7 @@ def save_task(path: Path, task: dict) -> None:
         path: Destination file.
         task: Task data.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(task, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    records_io.atomic_write(path, json.dumps(task, ensure_ascii=False, indent=2) + "\n")  # never half a card (SPEC-011 R7)
 
 
 CHECKLIST_TEMPLATE = """# {task_id} 實機驗收清單 — {title}
@@ -222,32 +232,6 @@ def write_task_checklist(task: dict, root: Path = ROOT, force: bool = False) -> 
     return dest
 
 
-def _git_info(root: Path = ROOT) -> tuple[str, str]:
-    """Read the current branch and latest commit for the board header.
-
-    Args:
-        root: Repository root directory.
-
-    Returns:
-        Tuple of branch name and `<short-sha> <subject>`.
-    """
-    def run(args: list[str]) -> str:
-        """Run one git command and return its trimmed output.
-
-        Args:
-            args: Arguments after `git`.
-
-        Returns:
-            Standard output, or an empty string on failure.
-        """
-        res = subprocess.run(["git", *args], cwd=root, text=True, capture_output=True, check=False)
-        return res.stdout.strip() if res.returncode == 0 else ""
-
-    branch = run(["rev-parse", "--abbrev-ref", "HEAD"]) or "main"
-    head = run(["log", "-1", "--pretty=format:%h %s"]) or "(尚無 Commit)"
-    return branch, head
-
-
 def _task_row(task: dict) -> str:
     """Render one task card as a Markdown table row for the live board.
 
@@ -281,21 +265,18 @@ def render_live_dashboard(root: Path = ROOT, last_actor: str = "") -> str:
 
     Args:
         root: Project root directory.
-        last_actor: Agent that triggered this update.
+        last_actor: Agent that triggered this update (kept for callers; no longer written, SPEC-008 R6).
 
     Returns:
-        Markdown wrapped in the LIVE_STATE markers.
+        Markdown wrapped in the LIVE_STATE markers: only the task table, which changes on task
+        commands, not on every commit.
     """
-    branch, head_commit = _git_info(root)
     active = [t for t in load_all_tasks(root) if t.get("status") in ACTIVE_STATUSES]
     lines = [
         LIVE_START,
         "## 📊 即時狀態看板 (Live Snapshot)",
         "",
-        f"- **最後更新時間**: `{_now_iso()}`",
-        f"- **最近操作 Agent**: `{md_cell(last_actor or '-')}`",
-        f"- **目前 Git 分支**: `{branch}`",
-        f"- **最新 Git Commit**: `{md_cell(head_commit)}`",
+        "> 分支與最新 commit 不寫在這裡（每次 commit 都會變，平行工作會衝突；SPEC-008 R6），請執行 `agentctl status`。",
         "",
         "### 🎯 進行中 / 待接手任務 (Active & Handed-Off Tasks)",
         "",
@@ -342,7 +323,7 @@ def _archive_overflow(entries: list[str], archive_file: Path) -> list[str]:
         return entries
     overflow = entries[MAX_TIMELINE_ENTRIES:]
     previous = archive_file.read_text(encoding="utf-8") if archive_file.exists() else "# 歷史交接歸檔 (Handoff Archive)\n\n"
-    archive_file.write_text(previous.rstrip() + "\n\n" + "\n\n".join(overflow) + "\n", encoding="utf-8")
+    records_io.atomic_write(archive_file, previous.rstrip() + "\n\n" + "\n\n".join(overflow) + "\n")
     return entries[:MAX_TIMELINE_ENTRIES]
 
 
@@ -355,17 +336,49 @@ def update_handoff_file(event_title: str, agent: str, bullets: list[str], root: 
         bullets: Markdown bullet lines (without the leading `- `).
         root: Project root directory.
     """
-    handoff_file = root / ".agents" / "handoff" / "LATEST.md"
-    handoff_file.parent.mkdir(parents=True, exist_ok=True)
-    new_entry = "\n".join([f"### [{_now_iso()}] {event_title} (by `{agent}`)", *[f"- {b}" for b in bullets]])
-    entries = _archive_overflow([new_entry, *_read_timeline(handoff_file)], handoff_file.with_name("ARCHIVE.md"))
-    doc = (
-        "# 🤝 Agent 狀態看板與交接紀錄 (`LATEST.md`)\n\n"
-        f"{BOARD_INTRO}\n\n"
-        f"{render_live_dashboard(root, last_actor=agent)}\n\n"
-        f"{TIMELINE_HEADER}\n\n" + "\n\n".join(entries) + "\n"
-    )
-    handoff_file.write_text(doc, encoding="utf-8")
+    with records_io.records_lock(root):  # read-modify-write of the shared board (SPEC-011 R7)
+        handoff_file = root / ".agents" / "handoff" / "LATEST.md"
+        handoff_file.parent.mkdir(parents=True, exist_ok=True)
+        new_entry = "\n".join([f"### [{_now_iso()}] {event_title} (by `{agent}`)", *[f"- {b}" for b in bullets]])
+        entries = _archive_overflow([new_entry, *_read_timeline(handoff_file)], handoff_file.with_name("ARCHIVE.md"))
+        doc = (
+            "# 🤝 Agent 狀態看板與交接紀錄 (`LATEST.md`)\n\n"
+            f"{BOARD_INTRO}\n\n"
+            f"{render_live_dashboard(root, last_actor=agent)}\n\n"
+            f"{TIMELINE_HEADER}\n\n" + "\n\n".join(entries) + "\n"
+        )
+        records_io.atomic_write(handoff_file, doc)
+
+
+def refresh_board(agent: str, root: Path = ROOT) -> bool:
+    """Re-render only the live board at the top of `LATEST.md`; the timeline is kept as it is.
+
+    `agentctl commit` calls this so every commit carries a current board (SPEC-003 R1.9), without
+    adding a timeline entry per commit.
+
+    Args:
+        agent: Agent making the commit.
+        root: Project root directory.
+
+    Returns:
+        True when the file changed.
+    """
+    with records_io.records_lock(root):  # read-modify-write of the shared board (SPEC-011 R7)
+        handoff_file = root / ".agents" / "handoff" / "LATEST.md"
+        if not handoff_file.exists():
+            return False
+        old = handoff_file.read_text(encoding="utf-8")
+        doc = (
+            "# 🤝 Agent 狀態看板與交接紀錄 (`LATEST.md`)\n\n"
+            f"{BOARD_INTRO}\n\n"
+            f"{render_live_dashboard(root, last_actor=agent)}\n\n"
+            f"{TIMELINE_HEADER}\n\n" + "\n\n".join(_read_timeline(handoff_file)) + "\n"
+        )
+        if doc == old:
+            return False
+        records_io.atomic_write(handoff_file, doc)
+        logger.info("handoff board refreshed agent=%s", agent)
+        return True
 
 
 def _load_task_or_fail(task_id: str) -> tuple[Path, dict] | None:
@@ -397,7 +410,7 @@ def _record(task: dict, action: str, **details: str) -> None:
     task.setdefault("history", []).append({"timestamp": now, "action": action, **details})
 
 
-def cmd_create(title: str, paths: list[str], agent: str, checklist: bool = False) -> int:
+def cmd_create(title: str, paths: list[str], agent: str, checklist: bool = False, scope: tuple[str, str] = ("", "")) -> int:
     """Create a task card, optionally claiming it immediately or generating a verification checklist.
 
     Args:
@@ -405,28 +418,31 @@ def cmd_create(title: str, paths: list[str], agent: str, checklist: bool = False
         paths: Files or folders the task is about (informational, helps the next agent).
         agent: Agent to assign right away; empty leaves the task `open`.
         checklist: Also generate `.agents/tasks/TASK-NNN-checklist.md` when True.
+        scope: `(work scope, reason)`; the scope may be "" until decided (SPEC-003 R0.7).
 
     Returns:
         Process exit code (0 on success).
     """
-    task_id = next_task_id()
     resolved = resolve_agent_identity(agent, root=ROOT)[0] if agent else ""
-    task = {
-        "id": task_id,
-        "title": title,
-        "status": "in_progress" if resolved else "open",
-        "agent": resolved,
-        "handed_off_from": "",
-        "handed_off_to": "",
-        "paths": paths,
-        "done_items": "",
-        "todo_items": "",
-        "blockers": "",
-        "created_at": _now_iso(),
-    }
-    _record(task, "created_and_claimed" if resolved else "created", agent=resolved or "system")
-    path = tasks_dir() / f"{task_id}-{_slugify(title)}.json"
-    save_task(path, task)
+    with records_io.records_lock(ROOT):  # number and card are taken together: no two agents get one id (R8)
+        task_id = next_task_id()
+        task = {
+            "id": task_id,
+            "title": title,
+            "status": "in_progress" if resolved else "open",
+            "agent": resolved,
+            "handed_off_from": "",
+            "handed_off_to": "",
+            "paths": paths,
+            "done_items": "",
+            "todo_items": "",
+            "blockers": "",
+            "created_at": _now_iso(),
+            **work_scope.card_fields(ROOT, load_config(ROOT), *scope),
+        }
+        _record(task, "created_and_claimed" if resolved else "created", agent=resolved or "system")
+        path = tasks_dir() / f"{task_id}-{_slugify(title)}.json"
+        save_task(path, task)
     if checklist:
         chk = write_task_checklist(task, root=ROOT)
         print(f"📋 已建立實機驗收清單 ({chk.relative_to(ROOT)})")
@@ -435,7 +451,75 @@ def cmd_create(title: str, paths: list[str], agent: str, checklist: bool = False
         resolved or "system",
         [f"**狀態**: `{task['status']}`", f"**相關範圍**: `{md_cell(', '.join(paths) or '-')}`"],
     )
-    print(f"✅ 已建立任務卡 `{task_id}` ({path.relative_to(ROOT)})")
+    print(f"✅ 已建立任務卡 `{task_id}` ({path.relative_to(ROOT)})" + (f"，工作規模 {scope[0]}" if scope[0] else ""))
+    import path_rules  # noqa: E402  (same .agents/lib already on sys.path)
+
+    print(path_rules.JUDGMENT_REMINDER)
+    _scope_hints(scope[0], task["scale_at_create"])
+    return 0
+
+
+QUICK_STEPS = """
+⚡ 最短流程（feature 級：不需 SPEC 與計畫；改到 API、資料結構、MCP 或兩個以上模組就改用 task scope 升級）
+  1. RED：先寫一個會失敗的測試，執行並親眼看到它失敗
+  2. GREEN：寫讓測試通過的最少程式
+  3. 確認：python3 scripts/agentctl.py test --changed（有錯就修，警告當次處理）
+  4. 收尾：python3 scripts/agentctl.py commit -m "<英文訊息>"（是 bug 先寫 issue new；完成後 task done <上面的任務編號>）
+"""
+
+
+def cmd_quick(title: str, paths: list[str], agent: str) -> int:
+    """Create and claim a feature-scope card and print the short TDD flow (ROADMAP R-11).
+
+    Args:
+        title: Task title.
+        paths: Files or folders the task is about.
+        agent: Agent to assign; empty leaves the card `open`.
+
+    Returns:
+        Process exit code (0 on success).
+    """
+    code = cmd_create(title, paths, agent, scope=("feature", "agentctl quick：小改動的最短流程"))
+    if code == 0:
+        print(QUICK_STEPS)
+    return code
+
+
+def _scope_hints(scope: str, project_scale: str) -> None:
+    """Print work-scope advice, with the `scale set` dry-run when the scope exceeds the project (S27).
+
+    Args:
+        scope: The card's work scope ("" when not decided).
+        project_scale: The project's scale.
+    """
+    advice = work_scope.scope_advice(scope, project_scale)
+    for line in advice:
+        print(line)
+    if scope and advice:
+        subprocess.run([sys.executable, str(FW / "bin" / "scale_cmd.py"), "set", scope], cwd=ROOT, check=False)
+
+
+def cmd_scope(task_id: str, scope: str, reason: str) -> int:
+    """Set or change a card's work scope (SPEC-003 R0.7).
+
+    Args:
+        task_id: Task id such as `TASK-001`.
+        scope: `feature`, `module` or `system`.
+        reason: Why (needed to keep a scope lower than the changes suggest).
+
+    Returns:
+        Process exit code.
+    """
+    loaded = _load_task_or_fail(task_id)
+    if not loaded:
+        return 1
+    path, task = loaded
+    old = task.get("scope", "")
+    task.update(scope=scope, scope_reason=reason)
+    _record(task, "scope_changed", scope=f"{old or '-'} -> {scope}", reason=reason or "-")
+    save_task(path, task)
+    print(f"✅ {task_id} 工作規模：{old or '未標'} → {scope}" + (f"（理由：{reason}）" if reason else ""))
+    _scope_hints(scope, task.get("scale_at_create") or work_scope.sc.project_scale(load_config(ROOT)))
     return 0
 
 
@@ -551,6 +635,37 @@ def cmd_done(task_id: str, summary: str, agent: str = "") -> int:
     return 0
 
 
+def cmd_park(task_id: str, status: str, reason: str, agent: str = "") -> int:
+    """Park a task: paused by the user (`deferred`) or waiting for the user's own test (`waiting_user`).
+
+    Deferred tasks never block a release; waiting_user tasks block minor and major releases (SPEC-003 R1.1).
+
+    Args:
+        task_id: Task ID such as `TASK-001`.
+        status: `deferred` or `waiting_user`.
+        reason: Why (shown on the board).
+        agent: Agent recording the change (resolved automatically when empty).
+
+    Returns:
+        Process exit code (0 on success).
+    """
+    loaded = _load_task_or_fail(task_id)
+    if not loaded:
+        return 1
+    path, task = loaded
+    if not reason.strip():
+        print("❌ 請用 --reason 寫明原因", file=sys.stderr)
+        return 1
+    actor = agent or task.get("agent") or resolve_agent_identity(root=ROOT, task_id=task_id)[0]
+    task.update({"status": status, "park_reason": reason, "blockers": reason})
+    _record(task, status, agent=actor, summary=reason)
+    save_task(path, task)
+    bullets = [f"**狀態**: {STATUS_BADGES[status]}", f"**原因**: {md_cell(reason)}"]
+    update_handoff_file(f"任務 `{task['id']}` 改為 `{status}` — {md_cell(task.get('title', ''))}", actor, bullets)
+    print(f"✅ `{task['id']}` → `{status}`")
+    return 0
+
+
 def cmd_list() -> int:
     """Print every task card as a plain-text table.
 
@@ -584,6 +699,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument("--paths", nargs="+", default=[], help="此任務主要涉及的目錄或檔案（供下一位 Agent 參考）")
     p_create.add_argument("--agent", default="", help="立即指派給特定 Agent")
     p_create.add_argument("--checklist", action="store_true", help="同步建立 TASK-NNN-checklist.md 跨會話實機驗收清單")
+    p_create.add_argument("--scope", choices=["feature", "module", "system"], default="", help="工作規模（R0.7）")
+    p_create.add_argument("--scope-reason", default="", help="為什麼是這個工作規模")
+
+    p_quick = sub.add_parser("quick", help="小改動的最短流程：建立並接手 feature 級任務卡，列出 TDD 四步（不需 SPEC 與計畫）")
+    p_quick.add_argument("title", help="任務標題")
+    p_quick.add_argument("--paths", nargs="+", default=[], help="此任務主要涉及的目錄或檔案")
+    p_quick.add_argument("--agent", default="", help="立即指派給特定 Agent")
+
+    p_scope = sub.add_parser("scope", help="設定或修改任務的工作規模")
+    p_scope.add_argument("task_id", help="任務編號，如 TASK-001")
+    p_scope.add_argument("level", choices=["feature", "module", "system"], help="工作規模")
+    p_scope.add_argument("--reason", default="", help="理由（標得比改動低時必填）")
 
     p_checklist = sub.add_parser("checklist", help="為既有任務建立跨會話實機驗收清單 (TASK-NNN-checklist.md)")
     p_checklist.add_argument("task_id", help="任務編號，如 TASK-001")
@@ -607,8 +734,39 @@ def build_parser() -> argparse.ArgumentParser:
     p_done.add_argument("--agent", default="", help="完成任務的 Agent 名稱")
     p_done.add_argument("--summary", default="", help="完成摘要")
 
+    for name, help_text in (("defer", "使用者決定暫停（不擋發版）"), ("wait-user", "等使用者實機驗收（擋 minor／major 發版）")):
+        p_park = sub.add_parser(name, help=help_text)
+        p_park.add_argument("task_id", help="任務編號，如 TASK-001")
+        p_park.add_argument("--reason", required=True, help="原因")
+        p_park.add_argument("--agent", default="", help="Agent 名稱")
+
+    p_note = sub.add_parser("note", help="記錄一行進度或驗收結果到任務卡（done_items，含日期；SPEC-007 R2.1）")
+    p_note.add_argument("task_id", help="任務編號，如 TASK-001")
+    p_note.add_argument("text", help="要記錄的內容，例如「S7 瀏覽器驗收：CSP 違規 0」")
+
     sub.add_parser("list", help="列出所有任務卡")
     return parser
+
+
+def cmd_note(task_id: str, text: str) -> int:
+    """Append one dated line to a task card's `done_items`, so results survive a compacted conversation.
+
+    Args:
+        task_id: Task id such as `TASK-016`.
+        text: What happened (result, decision, evidence).
+
+    Returns:
+        0 when written, 1 when the task does not exist.
+    """
+    path = find_task_file(task_id)
+    if path is None:
+        print(f"❌ 找不到任務卡 {task_id}", file=sys.stderr)
+        return 1
+    task = json.loads(path.read_text(encoding="utf-8"))
+    task["done_items"] = [*(task.get("done_items") or []), f"{date.today().isoformat()} {text}"]
+    save_task(path, task)
+    print(f"✅ 已記錄到 {task_id.upper()}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -622,7 +780,12 @@ def main(argv: list[str] | None = None) -> int:
     """
     args = build_parser().parse_args(argv)
     if args.cmd == "create":
-        return cmd_create(args.title or args.title_pos or "Untitled Task", args.paths, args.agent, checklist=args.checklist)
+        return cmd_create(args.title or args.title_pos or "Untitled Task", args.paths, args.agent,
+                          checklist=args.checklist, scope=(args.scope, args.scope_reason))
+    if args.cmd == "quick":
+        return cmd_quick(args.title, args.paths, args.agent)
+    if args.cmd == "scope":
+        return cmd_scope(args.task_id, args.level, args.reason)
     if args.cmd == "checklist":
         return cmd_checklist(args.task_id, force=args.force)
     if args.cmd == "claim":
@@ -632,6 +795,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_handoff(args.task_id, args.agent, args.to, notes)
     if args.cmd == "done":
         return cmd_done(args.task_id, args.summary, args.agent)
+    if args.cmd == "note":
+        return cmd_note(args.task_id, args.text)
+    if args.cmd in PARK_STATUSES:
+        return cmd_park(args.task_id, PARK_STATUSES[args.cmd], args.reason, args.agent)
     return cmd_list()
 
 

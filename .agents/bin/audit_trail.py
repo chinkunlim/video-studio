@@ -22,13 +22,18 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import logging
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]  # .agents/bin/<script> -> project root
-sys.path.insert(0, str(ROOT / ".agents" / "lib"))
+FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
+ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
+sys.path.insert(0, str(FW / "lib"))
+
+logger = logging.getLogger(__name__)
 
 from project_config import md_cell  # noqa: E402
 
@@ -108,8 +113,8 @@ def collect_tasks(root: Path = ROOT) -> list[dict]:
     for f in sorted(tasks_dir.glob("TASK-*.json")):
         try:
             out.append(json.loads(f.read_text(encoding="utf-8")))
-        except Exception:
-            continue
+        except (OSError, ValueError) as exc:  # a broken card is reported, not silently dropped (SPEC-011 R4)
+            logger.warning("task card skipped path=%s: %s", f.name, exc)
     return out
 
 

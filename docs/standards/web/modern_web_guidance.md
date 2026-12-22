@@ -1,6 +1,12 @@
 # 現代 Web 標準與 Baseline 指南 (Modern Web Guidance)
 
-> **任務載入時機**：撰寫 HTML / CSS / JavaScript 前端元件、互動效果、佈局或重構舊版網頁程式碼時必讀。
+> **何時讀**：撰寫或重構 HTML、CSS、JS 時（由 `frontend-design` skill 載入）。
+
+## 規則
+
+- **RULE-UI-010**：優先使用 Baseline 現代原生寫法（`<dialog>`、Popover API、Container Queries 等），少用自製替代品。[人工]
+- **RULE-UI-011**：不直接執行 `npx modern-web-guidance@latest`；工具以 `pnpm` 安裝在專案內（核心規則 RULE-CORE-008）。[人工]
+
 > **上游參考**：[`GoogleChrome/modern-web-guidance`](https://github.com/GoogleChrome/modern-web-guidance)（由 Google Chrome、Microsoft Edge、Mozilla Firefox 與 MDN 共同維護）。
 > **分工關係**：[`taste_design.md`](taste_design.md) 與 `frontend-design` 負責**視覺品味、Design Tokens 與 UI 狀態**；本檔負責**底層現代原生 Web 平台標準與 Baseline 相容性**，兩者互補。
 

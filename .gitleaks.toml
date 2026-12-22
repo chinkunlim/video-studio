@@ -1,0 +1,4 @@
+# Project gitleaks config (SPEC-003 R2.1). The framework rules live in .agents/lib/gitleaks-base.toml;
+# add project-only rules or allowlists below. Confirmed false positives: fingerprint in .gitleaksignore.
+[extend]
+path = ".agents/lib/gitleaks-base.toml"

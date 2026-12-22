@@ -1,6 +1,13 @@
 # 使用者視角流程對齊與知識圖譜純淨化 (Workflow Parity & Graphify Hygiene)
 
-> **任務載入時機**：討論系統架構、重構業務流程、整合 Graphify 知識圖譜時必讀。
+> **何時讀**：討論架構功能、變更管線、重構流程或設定 graphify 時（由 `multi-role-plan` skill 載入）。
+
+
+## 規則
+
+- **RULE-ARCH-011**：討論架構、變更管線或重構流程時，畫出從使用者起點到最終產出的端到端 Mermaid 流程圖，不省略中間步驟。[人工]
+- **RULE-ARCH-012**：流程圖與程式碼雙向核對；不一致時列出差異，並說明應以流程圖為準改程式，或以程式限制為準改流程圖，附技術原因。[人工]
+- **RULE-ARCH-013**：graphify 圖譜排除 `vendor/`、`node_modules/`、`site-packages/`、`.venv/` 與第三方壓縮檔，只反映專案本體。[人工]
 
 ---
 

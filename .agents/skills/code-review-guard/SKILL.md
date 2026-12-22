@@ -33,25 +33,21 @@ python3 scripts/agentctl.py check
 
 只掃描 `.agents/project.toml` 的 `[architecture] source_roots`。`CRITICAL` 會讓指令回傳 1（並擋下 commit）。
 
-## 2. 檢查項目
+什麼時候用哪個：改完程式、commit 前 `agentctl check`（含本工具）；使用者問「架構合規嗎、有沒有跟上母版、專案健檢」時 `agentctl scan`（全面掃描）。
 
-| 類別 | 等級 | 規則（門檻在 `[quality]`） |
-|---|---|---|
-| 註解 | CRITICAL | 檔案開頭說明；每個函數/類別有說明；每個參數都有寫（Python `Args:`，或 Open WebUI 工具用的 `:param name:`；JS `@param`；Go/Rust 需 `//` / `///`）；HTML 在 `<!DOCTYPE>` 後要有 `<!-- -->`、CSS 開頭要有 `/* */`。測試檔不檢查。`require_docstrings = false` 可關閉 |
-| 分層 | CRITICAL | 只有 `env_access_layers`（預設 `config`）可讀環境變數；import 方向由 `agentctl check` 的依賴圖檢查 |
-| Log | CRITICAL | Python 在 `[quality] print_allowed_layers`（預設 `entrypoints`）以外不可 `print`，改用 `logging.getLogger(__name__)` |
-| Logger | CRITICAL | `[quality] require_logger = true` 時，各層（`logger_exempt_layers` 除外）有函式的程式檔要建立模組 logger：Python `logging.getLogger(__name__)`、JS/TS `createLogger(...)`、Go `slog.With/New/Default(...)`、Rust `use log::` |
-| 檔案大小 | CRITICAL / 警告 | 超過 `hard_max_file_lines` 為 CRITICAL（拆成子模組）；超過 `max_file_lines` 為警告 |
-| 秘密 | CRITICAL | API key、token、私鑰等硬編碼 |
-| 函式大小 | CRITICAL / 警告 | 超過 `hard_max_function_lines` 為 CRITICAL；超過 `max_function_lines`、`max_params`、`max_nesting` 為警告 |
-| 專案規則 | CRITICAL | `[project_rules] paired_calls`（例如有 `acquire_lock` 就必須有 `release_lock`）；`forbidden_imports`（例如新專案禁止 `flask`，一律用 FastAPI） |
-| Diff 衛生 | 警告 | 未提交的修改刪除超過 3 行既有註解（Karpathy「Surgical Changes」） |
+## 2. 檢查項目與修正方式
 
-## 3. 修正方式
+各項檢查（註解、分層、Log、Logger、檔案大小、秘密、函式大小、專案規則、Diff 衛生）的門檻與修正方式見 [`references/checks_and_fixes.md`](references/checks_and_fixes.md)；回報問題時先讀它。
 
-- 缺少註解：依 [`CODING_PRINCIPLES.md`](../../../docs/standards/CODING_PRINCIPLES.md) §0 的範本補上。
-- 分層違規：把讀環境變數的程式移到 `config` 層，再把值當參數傳下去。
-- 函式過長：抽出子函式（一個函式只做一件事），用 early return 減少巢狀。
-- 用了 `print`：改成模組 logger（`logger = logging.getLogger(__name__)`）；CLI 要給使用者看的結果才放在 `entrypoints`。
-- 缺少模組 logger：照訊息的寫法在檔案開頭建立（各語言寫法見 `docs/standards/CODING_PRINCIPLES.md` §0.4）；純函式的層可在 `[quality] logger_exempt_layers` 排除。
-- 舊專案遷移：從 `legacy/` 原樣 `git mv` 進來的檔案，pre-commit 只放行那一次 commit 的註解、大小、分層與 print 問題；下一個 commit 必須補齊（見 `legacy-migration` skill）。
+## 相關規範（需要時才讀）
+
+- 寫或改程式、補註解與 log 時：[`docs/standards/coding/comments.md`](../../../docs/standards/coding/comments.md)
+- 設計模組、拆函式、重構時：[`docs/standards/coding/principles.md`](../../../docs/standards/coding/principles.md)
+- 回報 [Credential]／[Config]／[Except]，或處理秘密、個資、CI、推送時：[`docs/standards/security/baseline.md`](../../../docs/standards/security/baseline.md)
+- 本工具回報問題、需要重構時：[`docs/standards/coding/code_review_zero_tolerance.md`](../../../docs/standards/coding/code_review_zero_tolerance.md)
+- 設計有對外介面的功能、填 OWASP 對照時：[`docs/standards/security/owasp_top10.md`](../../../docs/standards/security/owasp_top10.md)
+- 建立新專案、準備公開 repo 時：[`docs/standards/security/day_one.md`](../../../docs/standards/security/day_one.md)
+- 回報 [Layer]、新增模組、調整分層或串接外部 API 時：[`docs/standards/architecture/layers.md`](../../../docs/standards/architecture/layers.md)
+- AI 會讀外部內容或顯示 AI 產出時：[`docs/standards/security/prompt_injection.md`](../../../docs/standards/security/prompt_injection.md)
+- 設計模組、加背景工作、拆大檔時：[`docs/standards/coding/patterns.md`](../../../docs/standards/coding/patterns.md)
+- 寫長工作、外部呼叫、重試迴圈或 log 時：[`docs/standards/coding/observability.md`](../../../docs/standards/coding/observability.md)

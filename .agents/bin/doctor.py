@@ -25,6 +25,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import stat
@@ -32,8 +33,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]  # .agents/bin/<script> -> project root
-sys.path.insert(0, str(ROOT / ".agents" / "lib"))
+FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
+ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
+sys.path.insert(0, str(FW / "lib"))
 
 from project_config import load_config, venv_moved  # noqa: E402
 
@@ -102,7 +104,7 @@ def check_skill_links(fix: bool) -> list[tuple[str, str]]:
     link_dirs = load_config(ROOT)["agents"].get("skill_link_dirs", [])
     missing = [d for d in link_dirs if not (ROOT / d / "catalog.json").exists() and not any((ROOT / d).glob("*/SKILL.md"))]
     if missing and fix:
-        subprocess.run([sys.executable, str(ROOT / ".agents" / "bin" / "sync_agent_adapters.py")], cwd=ROOT, check=False, capture_output=True)
+        subprocess.run([sys.executable, str(FW / "bin" / "sync_agent_adapters.py")], cwd=ROOT, check=False, capture_output=True)
         missing = [d for d in missing if not any((ROOT / d).glob("*/SKILL.md"))]
     results: list[tuple[str, str]] = []
     if missing:
@@ -216,6 +218,7 @@ def check_env_file(fix: bool) -> list[tuple[str, str]]:
             results.append(("OK", f"{rel} 已存在"))
         elif fix:
             shutil.copy2(example, env)
+            env.chmod(0o600)  # secrets file: owner read/write only (SPEC-003 R2.3)
             results.append(("WARN", f"已由 .env.example 建立 {rel}，請填入實際值"))
         else:
             results.append(("WARN", f"{rel} 不存在（執行 agentctl doctor --fix，或 cp {rel}.example {rel}）"))
@@ -376,7 +379,7 @@ def check_host_hygiene() -> list[tuple[str, str]]:
     uv_cache = home / ".cache" / "uv"
     if uv_cache.exists():
         root_owned = tool_output("find", str(uv_cache), "-maxdepth", "3", "-user", "root", "-print", "-quit")
-        results.append(("WARN", f"~/.cache/uv 有 root 擁有的檔案（曾用 sudo uvx？）：sudo chown -R \"$(id -un)\" ~/.cache/uv") if root_owned else ("OK", "~/.cache/uv 權限正常"))
+        results.append(("WARN", "~/.cache/uv 有 root 擁有的檔案（曾用 sudo uvx？）：sudo chown -R \"$(id -un)\" ~/.cache/uv") if root_owned else ("OK", "~/.cache/uv 權限正常"))
     if shutil.which("gh"):
         logged_in = subprocess.run(["gh", "auth", "status"], capture_output=True, text=True, check=False).returncode == 0
         results.append(("OK", "gh 已登入") if logged_in else ("WARN", "gh 未登入：gh auth login（push / PR 需要）"))
@@ -415,11 +418,42 @@ def check_toolchain(fix: bool = False) -> list[tuple[str, str]]:
         if (ROOT / marker).exists():
             results.append(("OK", f"{tool} 已安裝") if shutil.which(tool) else ("WARN", f"{tool} 未安裝：{hint}"))
     lock = ROOT / ".agents" / "framework.lock"
-    if (ROOT / "scripts" / "init_project.py").exists() and (ROOT / ".agents" / "lib" / "framework_install.py").exists():
+    if (ROOT / "scripts" / "init_project.py").exists() and (FW / "lib" / "framework_install.py").exists():
         results.append(("OK", "這是母版：框架檔案就是來源，不需要 framework.lock"))
     else:
         results.append(("OK", "framework.lock 存在") if lock.exists() else ("WARN", "缺少 .agents/framework.lock（舊版專案，執行 agentctl update 後產生）"))
     return results
+
+
+def check_security(fix: bool) -> list[tuple[str, str]]:
+    """Run the security baseline (SPEC-003 R2) including the GitHub visibility comparison.
+
+    Args:
+        fix: Append missing `.gitignore` entries, tighten permissions, create `.gitleaks.toml`.
+
+    Returns:
+        List of `(status, message)` results.
+    """
+    script = FW / "bin" / "security_check.py"
+    if not script.exists():
+        return []
+    sys.path.insert(0, str(script.parent))
+    import security_check
+
+    return [(status, message) for status, _check, message in security_check.run_checks(fix, online=True)]
+
+
+def check_peers() -> list[tuple[str, str]]:
+    """Warn when DATA_DIR, the credential folder or the HTTP port equals another registered project's (RULE-COLLAB-016).
+
+    Returns:
+        `(status, message)` results (empty when there is no registry or nothing is shared).
+    """
+    try:
+        import peers
+    except ImportError:
+        return []
+    return [("WARN", f"[RULE-COLLAB-016] {msg}：改成以本專案名稱命名的資料夾或另一個埠號") for msg in peers.collisions(ROOT)]
 
 
 def run_checks(fix: bool) -> list[tuple[str, str]]:
@@ -433,8 +467,42 @@ def run_checks(fix: bool) -> list[tuple[str, str]]:
     """
     return [
         check_python(), *check_git(fix), *check_skill_links(fix), *check_env_file(fix), *check_data_dir(fix),
-        *check_toolchain(fix), *check_host_hygiene(),
+        *check_toolchain(fix), *check_host_hygiene(), *check_security(fix), *check_peers(),
     ]
+
+
+def print_agent_report(as_json: bool) -> int:
+    """`doctor --agents`: what the AI agents load on this computer and the duplicates (SPEC-004 R4.1).
+
+    Args:
+        as_json: Print JSON instead of text.
+
+    Returns:
+        0 (advice only: global settings differ per computer).
+    """
+    import agent_env
+
+    report = agent_env.agent_report(ROOT, Path.home())
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False, default=str))
+        return 0
+    print(f"🤖 Agent 環境 — {ROOT.name}")
+    print(f"  每次對話常駐：約 {report['always_loaded_chars']} 字（AGENTS.md {report['agents_md_chars']}＋專案 skill "
+          f"{report['project_skill_chars']}＋全域 skill {report['global_skill_chars']}，全域 {report['global_skill_count']} 個）")
+    print(f"  MCP server：{len(report['mcp_servers'])} 個" + (f"（{', '.join(report['mcp_servers'])}）" if report["mcp_servers"] else ""))
+    for line in report["duplicate_hooks"]:
+        print(f"  ⚠️ {line}")
+    for link in report["broken_links"]:
+        print(f"  ⚠️ 失效的全域 skill 連結：{link}")
+    for skill in report["same_name_skills"]:
+        print(f"  ⚠️ 全域 skill 和專案同名但內容不同：~/{skill['dir']}/{skill['name']}")
+    if report["linked_skills"]:
+        print(f"  ℹ️ 全域連結到本專案的 skill（同一份，不重複）：{', '.join(report['linked_skills'])}")
+    for fix in report["fixes"]:
+        print(f"  👉 {fix}")
+    if not report["duplicate_hooks"] and not report["same_name_skills"]:
+        print("  ✅ 沒有重複的 hook 或同名 skill")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -448,7 +516,11 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description="檢查（並修復）這台電腦上的專案環境")
     parser.add_argument("--fix", action="store_true", help="自動修復：啟用 hooks、重建 skills 連結、建立 .env")
+    parser.add_argument("--agents", action="store_true", help="只檢查 Agent 環境：重複 hook、同名 skill、MCP 與常駐字數")
+    parser.add_argument("--json", action="store_true", help="搭配 --agents：輸出 JSON")
     args = parser.parse_args(argv)
+    if args.agents:
+        return print_agent_report(args.json)
     icons = {"OK": "✅", "WARN": "⚠️ ", "FAIL": "❌"}
     results = run_checks(args.fix)
     print(f"🩺 Doctor — {ROOT.name} ({sys.platform})")

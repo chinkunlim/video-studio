@@ -1,32 +1,50 @@
-# 工程標準與規範總目錄 (Engineering Standards & Guidelines)
+# 規範索引 (Standards Index)
 
-> 本目錄收錄所有由專案範本統籌之軟體工程準則、架構規範與品質驗收手冊。
->
-> 為了防範 AI Agent 一次載入過多規範文件造成記憶混亂與 Token 浪費，所有規範採**漸進揭露架構 (Progressive Disclosure)**，依據當前工作任務精確載入對應子模組。
+> 這是 `docs/standards/` 的唯一索引：每份規範一列，寫「類別、何時讀、由誰載入」。Agent 不需要一次讀完所有規範：常駐規則在 `AGENTS.md`，其餘由 skill 的觸發條件或 `[context.paths]` 在需要時載入。讀單一規則：`agentctl docs show RULE-…`。
 
----
+## 規則
 
-## 任務導向規範索引 (Task-Based Navigation)
+- **RULE-DOCS-001**：每條規則寫成一行斷言 `- **RULE-<領域>-<NNN>**：必須／禁止／當…就…。[檢查：<名稱>]`（或結尾標 `[人工]`）；理由只留一句，細節用 ADR／ISSUE 編號連結。[檢查：docs_lint]
+- **RULE-DOCS-002**：同一條規則的完整內容只寫在一個檔案，其他文件（含 skill）只引用編號；新增規範檔要在本索引加一列。[檢查：docs_lint]
+- **RULE-DOCS-003**：能用工具檢查的規則交給工具（`.agents/lib/rule_registry.py` 登記檢查名稱），規範檔只留一行；`[人工]` 規則不因為沒有命中紀錄就刪除或縮減（`rules.lock.json` 記錄）。[檢查：docs_lint]
+- **RULE-DOCS-004**：規則衝突時的優先順序寫在 `AGENTS.md` 開頭；skill 不得訂出和上層相反的規則，需要例外時寫進 `PROJECT_RULES.md` 並附依據。[人工]
+- **RULE-DOCS-010**：ADR、ISSUE、SPEC 互相引用時兩邊都要有連結，每份紀錄都列在索引、編號不重複、狀態和索引一致；標「已根治」的 ISSUE，防回歸寫的測試必須真的存在；ADR 的「相關程式」必須指向存在的檔案；`agentctl docs check` 有「必須修」時 `closeout` 不執行。`module` 級只檢查三者之間的連結，`system` 級另檢查 ROADMAP、計畫與架構文件。[檢查：docs_check:links]
 
-| 任務領域 | 核心子模組 | 內容重點 | 完整母檔參照 |
+## 索引
+
+類別：`常駐`（每次對話都要知道）、`依任務`（做某類工作時由 skill 載入）、`依路徑`（動到某些資料夾時載入，設定在 `[context.paths]`）、`工具檢查`（由工具強制，文件只供查閱）。
+
+| 規範 | 類別 | 何時讀 | 由誰載入 |
 |---|---|---|---|
-| **程式碼註解與可觀測性** | [`coding/comments.md`](coding/comments.md) | 函式開頭用途、參數說明、Logger 規範、Karpathy 4 原則 | [`CODING_PRINCIPLES.md`](CODING_PRINCIPLES.md) §0 |
-| **軟體設計與原子化** | [`coding/principles.md`](coding/principles.md) | SOLID、DRY、FP/OOP 混合、Atomic 門檻、Anti-Swallow 與隔離 | [`CODING_PRINCIPLES.md`](CODING_PRINCIPLES.md) §1-§5.6 |
-| **資料寫入防護** | [`coding/data_guard.md`](coding/data_guard.md) | 格式與內容嚴格隔離、字元級零刪字稽核、指紋校驗、重跑歸檔隔離 | [`CODING_PRINCIPLES.md`](CODING_PRINCIPLES.md) §5.4 |
-| **Code Review 即時修復** | [`coding/code_review_zero_tolerance.md`](coding/code_review_zero_tolerance.md) | 零忽視原則、五大代碼異味重構手法（Early Return、DTO） | [`CODING_PRINCIPLES.md`](CODING_PRINCIPLES.md) §5.5 |
-| **系統架構分層** | [`architecture/layers.md`](architecture/layers.md) | 單向分層、wiring.py 組裝根、Protocol 解耦、平行領域拆分 | [`ARCHITECTURE_RULES.md`](ARCHITECTURE_RULES.md) §1-§2 |
-| **流程對齊與圖譜純淨** | [`architecture/workflow_parity.md`](architecture/workflow_parity.md) | 端到端流程一致性、.graphifyignore、Graphify Hooks 與局部讀檔 | [`ARCHITECTURE_RULES.md`](ARCHITECTURE_RULES.md) 守則 11-12 |
-| **Web API 與 MCP 整合** | [`web/fastapi_mcp.md`](web/fastapi_mcp.md) | FastAPI/MCP 三入口、Request DB Scope、NoCache/路徑防穿越、埠號預檢 | [`ARCHITECTURE_RULES.md`](ARCHITECTURE_RULES.md) §3-§4 |
-| **前端品味與原型審批** | [`web/taste_design.md`](web/taste_design.md) | Step 0 原型審批、標準開發流程、跨裝置觸控與 Zero-Build 規範 | - |
-| **現代 Web 標準 (Baseline)** | [`web/modern_web_guidance.md`](web/modern_web_guidance.md) | `<dialog>`、Popover API、Container Queries、Baseline 跨瀏覽器原生標準 | - |
-| **SDD / BDD / TDD 流程** | [`testing/sdd_bdd_tdd.md`](testing/sdd_bdd_tdd.md) | 分級開發流程（Bug 走 TDD；新功能走 SDD ➔ BDD ➔ TDD） | - |
-| **虛擬測試體系** | [`testing/virtual_testing.md`](testing/virtual_testing.md) | 4 層虛擬測試、Web/OpenAPI 靜態契約測試、系統路徑測試硬隔離 | [`TESTING_AND_QUALITY.md`](TESTING_AND_QUALITY.md) §1-§2 |
-| **實證檢驗與完成定義** | [`testing/empirical_evidence.md`](testing/empirical_evidence.md) | 實證檢驗鐵律、DoD 清單、已證實/推測/錯誤三欄交叉審查 | [`TESTING_AND_QUALITY.md`](TESTING_AND_QUALITY.md) §1.1, §3 |
-| **資料目錄規劃** | [`env/data_dir_layout.md`](env/data_dir_layout.md) | DATA_DIR 資料程式分離、releases/模組/archive 隔離劃分 | [`ENVIRONMENT_AND_DEPENDENCIES.md`](ENVIRONMENT_AND_DEPENDENCIES.md) §7 |
-| **iCloud 同步規範** | [`env/icloud_rules.md`](env/icloud_rules.md) | 當次明確授權、Output-only、集中存放 project-data/ | [`ENVIRONMENT_AND_DEPENDENCIES.md`](ENVIRONMENT_AND_DEPENDENCIES.md) §7 |
-| **一鍵安裝與平滑更新** | [`env/install_and_update.md`](env/install_and_update.md) | 一鍵安裝自動化、環境自檢、資料庫向下相容遷移、更新資料防覆蓋 | [`ENVIRONMENT_AND_DEPENDENCIES.md`](ENVIRONMENT_AND_DEPENDENCIES.md) §10 |
-| **多 Agent 協作與收尾** | [`MULTI_AGENT_COLLABORATION.md`](MULTI_AGENT_COLLABORATION.md) | 冷啟動引導、交接看板、對話逐字稿與個人習慣沉澱 | - |
-| **環境隔離與套件相依** | [`ENVIRONMENT_AND_DEPENDENCIES.md`](ENVIRONMENT_AND_DEPENDENCIES.md) | uv / pnpm 零主機污染、127.0.0.1 本機綁定、Brewfile | - |
-| **Git 規範與版本控制** | [`GIT_AND_VERSIONING.md`](GIT_AND_VERSIONING.md) | 英文 Commit 訊息、未經同意不 push、語意化版本 | - |
-| **本機 AI 環境** | [`LOCAL_AI_ENVIRONMENT.md`](LOCAL_AI_ENVIRONMENT.md) | Ollama、Open WebUI 本機埠號與需求確認清單 | - |
-| **專案特有規則** | [`PROJECT_RULES.md`](PROJECT_RULES.md) | 本專案特有業務領域知識、例外與禁忌（開工必讀） | - |
+| [`PROJECT_RULES.md`](PROJECT_RULES.md) | 常駐 | 每次開工；本專案特有規則與例外 | `AGENTS.md` |
+| [`coding/comments.md`](coding/comments.md) | 依任務 | 寫、改、重構程式碼；加註解與 log | `code-review-guard` |
+| [`coding/principles.md`](coding/principles.md) | 依任務 | 設計模組、重構、拆函式 | `code-review-guard` |
+| [`coding/code_review_zero_tolerance.md`](coding/code_review_zero_tolerance.md) | 依任務 | 檢查回報問題、需要重構 | `code-review-guard` |
+| [`security/baseline.md`](security/baseline.md) | 依任務 | 處理秘密、帳密、個資、設定載入、例外、CI、推送 | `code-review-guard` |
+| [`coding/data_guard.md`](coding/data_guard.md) | 依任務 | 修改或寫入資料、文件正文、設定檔 | `tdd-bugfix` |
+| [`architecture/layers.md`](architecture/layers.md) | 依任務 | 新增模組、調整分層、串接外部 API、改儲存層 | `code-review-guard` |
+| [`architecture/workflow_parity.md`](architecture/workflow_parity.md) | 依任務 | 討論架構流程、設定 graphify | `multi-role-plan` |
+| [`web/fastapi_mcp.md`](web/fastapi_mcp.md) | 依任務 | 做網頁、API、MCP、資料庫 | `api-adapter-scaffold` |
+| [`LOCAL_AI_ENVIRONMENT.md`](LOCAL_AI_ENVIRONMENT.md) | 依任務 | 要網頁或接 Open WebUI／Ollama／其他 Agent | `api-adapter-scaffold` |
+| [`web/taste_design.md`](web/taste_design.md) | 依任務 | 設計或修改網頁介面 | `frontend-design` |
+| [`web/modern_web_guidance.md`](web/modern_web_guidance.md) | 依任務 | 撰寫 HTML／CSS／JS | `frontend-design` |
+| [`security/owasp_top10.md`](security/owasp_top10.md) | 依任務 | 設計對外介面、填 OWASP 對照 | `code-review-guard` |
+| [`security/day_one.md`](security/day_one.md) | 依任務 | 建立新專案、準備公開 repo | `code-review-guard` |
+| [`security/prompt_injection.md`](security/prompt_injection.md) | 依任務 | AI 讀外部內容或顯示 AI 產出 | `code-review-guard` |
+| [`coding/patterns.md`](coding/patterns.md) | 依任務 | 設計模組、加背景工作、拆大檔 | `code-review-guard` |
+| [`coding/observability.md`](coding/observability.md) | 依任務 | 長工作、外部呼叫、重試迴圈、log | `code-review-guard` |
+| [`architecture/twelve_factor.md`](architecture/twelve_factor.md) | 依任務 | 部署、設定、日誌、填 Twelve-Factor 對照 | `multi-role-plan` |
+| [`architecture/access_modes.md`](architecture/access_modes.md) | 依任務 | 給其他裝置或其他人用 | `api-adapter-scaffold` |
+| [`coding/crud.md`](coding/crud.md) | 依任務 | 新增或修改一種資料的 CRUD | `api-adapter-scaffold` |
+| [`coding/external_services.md`](coding/external_services.md) | 依任務 | 串接外部 API、非官方套件 | `api-adapter-scaffold` |
+| [`coding/browser_automation.md`](coding/browser_automation.md) | 依任務 | 瀏覽器自動化、需要登入的網站 | `api-adapter-scaffold` |
+| [`testing/optional_tests.md`](testing/optional_tests.md) | 依任務 | 負載、資安掃描、無障礙、視覺回歸 | `tdd-bugfix` |
+| [`testing/sdd_bdd_tdd.md`](testing/sdd_bdd_tdd.md) | 依任務 | 新功能、修 bug、寫規格 | `tdd-bugfix` |
+| [`testing/virtual_testing.md`](testing/virtual_testing.md) | 依任務 | 寫測試、設計測試資料 | `tdd-bugfix` |
+| [`testing/empirical_evidence.md`](testing/empirical_evidence.md) | 依任務 | 回報完成、交叉查證、commit 前 | `tdd-bugfix` |
+| [`env/data_dir_layout.md`](env/data_dir_layout.md) | 依任務 | 規劃資料路徑與產出目錄 | `tdd-bugfix` |
+| [`ENVIRONMENT_AND_DEPENDENCIES.md`](ENVIRONMENT_AND_DEPENDENCIES.md) | 依任務 | 安裝或升級套件、執行工具、設定本機服務 | `tdd-bugfix` |
+| [`env/install_and_update.md`](env/install_and_update.md) | 依任務 | 設計安裝、更新、資料遷移 | `session-closeout` |
+| [`env/icloud_rules.md`](env/icloud_rules.md) | 依任務 | 使用者要求同步到 iCloud | `session-closeout` |
+| [`GIT_AND_VERSIONING.md`](GIT_AND_VERSIONING.md) | 依任務 | commit、發版、推送、收工 | `session-closeout` |
+| [`MULTI_AGENT_COLLABORATION.md`](MULTI_AGENT_COLLABORATION.md) | 依任務 | 開工、交接、收工、省 token 的工作方式 | `session-closeout` |

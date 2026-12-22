@@ -20,6 +20,9 @@ Checks (thresholds come from `.agents/project.toml`):
       must create a module logger (CRITICAL): Python `logging.getLogger(__name__)`, JS/TS
       `createLogger(...)`, Go `slog.With/New/Default(...)`, Rust `use log::` / `tracing::`.
     - Secrets: hard-coded API keys / tokens / private keys.
+    - Security (guard_security.py, SPEC-003 R2): hard-coded accounts / passwords / PINs / key-bearing
+      URLs ([Credential]); `.env` loaders and `load_config()` outside allowed layers ([Config]);
+      `except` that only passes or neither logs nor re-raises ([Except]).
     - Size: function length, parameter count and nesting depth; file length (`max_file_lines`
       warning, `hard_max_file_lines` CRITICAL — split big files into sub-modules).
     - Project rules: `[project_rules] paired_calls` must appear together; modules listed in
@@ -43,10 +46,16 @@ import argparse
 import ast
 import fnmatch
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import guard_security  # noqa: E402  (credential / config / except checks, SPEC-003 R2)
+import guard_rules  # noqa: E402
+import guard_web  # noqa: E402  (FastAPI factory, MCP confirm, committed migrations, SPEC-011 R17)
 
 FALLBACK_SECRET_PATTERNS = [
     (r"AIza[0-9A-Za-z_-]{20,}", "Google / Gemini API Key"),
@@ -94,6 +103,20 @@ LOGGER_FIX = {
 }
 
 
+def framework_lib(root: Path) -> Path:
+    """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        `root/.agents/lib`, or `$AGENTCTL_FRAMEWORK_DIR/lib` when the project keeps no copy.
+    """
+    own = root / ".agents" / "lib"
+    shared = os.environ.get("AGENTCTL_FRAMEWORK_DIR", "")
+    return own if own.is_dir() or not shared else Path(shared) / "lib"
+
+
 def _issue(severity: str, rel: str, line: int, msg: str) -> dict:
     """Build one finding.
 
@@ -106,7 +129,43 @@ def _issue(severity: str, rel: str, line: int, msg: str) -> dict:
     Returns:
         Finding dictionary.
     """
-    return {"severity": severity, "file": rel, "line": line, "msg": msg}
+    return {"severity": severity, "file": rel, "line": line, "msg": msg, **_rule_info(msg)}
+
+
+NEXT_COMMAND = "python3 scripts/agentctl.py check --changed"
+
+
+def _registry():
+    """Import `.agents/lib/rule_registry.py` (SPEC-003 R8.4), or None when this project lacks it.
+
+    Returns:
+        The `rule_registry` module, or None.
+    """
+    try:
+        import rule_registry  # type: ignore
+    except ImportError:
+        for lib_dir in (Path(__file__).resolve().parents[3] / "lib", framework_lib(Path.cwd())):
+            sys.path.insert(0, str(lib_dir))
+        try:
+            import rule_registry  # type: ignore
+        except ImportError:
+            return None
+    return rule_registry
+
+
+def _rule_info(msg: str) -> dict:
+    """Attach the rule ID, check name, fix and next command to a finding (SPEC-003 R8.4, R8.17).
+
+    Args:
+        msg: Finding message.
+
+    Returns:
+        Extra fields: `check`, `rule`, `fix`, `next_command` (empty strings when unknown).
+    """
+    registry = _registry()
+    check = registry.check_for_message(msg) if registry else ""
+    rule, fix = registry.describe(check) if registry else ("", "")
+    return {"check": check, "rule": rule, "fix": fix, "next_command": NEXT_COMMAND}
 
 
 def _load_project_cfg(root: Path) -> tuple[dict, object]:
@@ -118,13 +177,35 @@ def _load_project_cfg(root: Path) -> tuple[dict, object]:
     Returns:
         Tuple of configuration dict and the `project_config` module (None when unavailable).
     """
-    for lib_dir in (root / ".agents" / "lib", Path(__file__).resolve().parents[3] / "lib"):
+    for lib_dir in (framework_lib(root), Path(__file__).resolve().parents[3] / "lib"):
         if (lib_dir / "project_config.py").exists():
             sys.path.insert(0, str(lib_dir))
             import project_config  # type: ignore
 
             return project_config.load_config(root), project_config
     return DEFAULT_CONFIG, None
+
+
+def debt_issues(root: Path, config: dict, pc_mod: object) -> list[dict]:
+    """Technical-debt ceilings that only go down (SPEC-003 R6.3): `[quality.ceilings]`.
+
+    Args:
+        root: Project root directory.
+        config: Loaded project configuration.
+        pc_mod: The `project_config` module (None when unavailable).
+
+    Returns:
+        Findings anchored on `.agents/project.toml`.
+    """
+    ceilings = config.get("quality", {}).get("ceilings", {})
+    if pc_mod is None or not ceilings:
+        return []
+    try:
+        import debt  # type: ignore  # same .agents/lib as project_config
+    except ImportError:
+        return []
+    counts = debt.count_project(root, pc_mod.source_dirs(root, config))  # type: ignore[attr-defined]
+    return [_issue(sev, ".agents/project.toml", 1, msg) for sev, msg in debt.findings(root, ceilings, counts)]
 
 
 def is_test_file(rel: str) -> bool:
@@ -360,6 +441,14 @@ def audit_python_file(text: str, rel: str, layer: str | None, config: dict) -> l
     if config["quality"].get("require_docstrings", True) and not is_test_file(rel):
         issues += python_docstring_issues(tree, rel)
     issues += forbidden_import_issues(tree, rel, config)
+    extra = guard_security.config_issues(tree, layer, env_layers)
+    extra += [] if is_test_file(rel) else guard_security.except_issues(tree)
+    write_layers = set(config["quality"].get("atomic_write_layers", ["services"]))
+    extra += [] if is_test_file(rel) else guard_security.direct_write_issues(tree, layer, write_layers)
+    extra += [] if is_test_file(rel) else guard_web.module_app_issues(tree) + guard_web.mcp_confirm_issues(tree, rel)
+    extra += [] if is_test_file(rel) else guard_web.transaction_issues(tree) + guard_web.path_traversal_issues(tree) + guard_security.log_secret_issues(tree)  # R-16
+    extra += guard_rules.network_in_test_issues(tree, rel) if is_test_file(rel) else guard_rules.timeout_issues(tree) + guard_rules.raises_doc_issues(tree)  # R-22
+    issues += [_issue(sev, rel, line, msg) for sev, line, msg in extra]
     has_functions = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(tree))
     if layer and has_functions and logger_required(rel, layer, config) and not python_has_module_logger(tree):
         issues.append(missing_logger_issue(rel, layer))
@@ -476,6 +565,26 @@ def brace_doc_issue(lines: list[str], idx: int, name: str, params: list[str], ct
     return None
 
 
+def signature_at(lines: list[str], idx: int, limit: int = 15) -> str:
+    """The text of a possible signature starting at `idx`, joined across lines until `(` and `)` balance.
+
+    TypeScript signatures often put one parameter per line; matching only the first line missed them.
+
+    Args:
+        lines: File lines.
+        idx: 0-based line index.
+        limit: Most extra lines to join.
+
+    Returns:
+        The joined text (just the line when its parentheses already balance).
+    """
+    text, j = lines[idx], idx
+    while text.count("(") > text.count(")") and j + 1 < len(lines) and j - idx < limit:
+        j += 1
+        text += " " + lines[j].strip()
+    return text
+
+
 def _function_end(lines: list[str], idx: int) -> int:
     """Find the line where a brace-delimited function body ends.
 
@@ -492,6 +601,8 @@ def _function_end(lines: list[str], idx: int) -> int:
         started = started or "{" in lines[j]
         if started and depth <= 0:
             return j
+        if not started and lines[j].rstrip().endswith(";") and "=>" in " ".join(lines[idx : j + 1]):
+            return j  # expression-bodied arrow (`const f = (x) => x;`): no braces, ends at its `;`
     return idx
 
 
@@ -536,7 +647,8 @@ def audit_brace_file(text: str, rel: str, layer: str | None, config: dict) -> li
     env_layers = set(config["architecture"].get("env_access_layers", ["config"]))
     check_docs = config["quality"].get("require_docstrings", True) and not is_test_file(rel)
     issues = []
-    has_functions = any(p.match(ln) for ln in lines for p in BRACE_LANG_PATTERNS.get(suffix, []))
+    patterns = BRACE_LANG_PATTERNS.get(suffix, [])
+    has_functions = any(p.match(signature_at(lines, i)) for i in range(len(lines)) for p in patterns)
     logger_re = BRACE_LOGGER_RES.get(suffix)
     if layer and has_functions and logger_re and logger_required(rel, layer, config) and not logger_re.search(text):
         issues.append(missing_logger_issue(rel, layer))
@@ -545,7 +657,8 @@ def audit_brace_file(text: str, rel: str, layer: str | None, config: dict) -> li
     for idx, line in enumerate(lines):
         if layer and layer not in env_layers and ("process.env" in line or "os.Getenv(" in line or "env::var(" in line):
             issues.append(_issue("CRITICAL", rel, idx + 1, f"[Layer] `{layer}` 層不可直接讀取環境變數（只允許 {sorted(env_layers)}）。"))
-        match = next((m for m in (p.match(line) for p in BRACE_LANG_PATTERNS.get(suffix, [])) if m), None)
+        signature = signature_at(lines, idx) if "(" in line else line
+        match = next((m for m in (p.match(signature) for p in patterns) if m), None)
         if not match:
             continue
         name = match.group(1)
@@ -621,8 +734,143 @@ def paired_call_issues(all_text: str, config: dict) -> list[dict]:
     return issues
 
 
+# Comment prefixes per file type (SPEC-003 R1.5). CSS `#id` is a selector and Markdown `#` is a heading,
+# so they are not comments; file types not listed here are not checked.
+_HASH = ("#",)
+_SLASH = ("//", "/*", "*")
+COMMENT_PREFIXES: dict[str, tuple[str, ...]] = {
+    ".py": ("#", '"""', "'''"), ".sh": _HASH, ".toml": _HASH, ".yml": _HASH, ".yaml": _HASH, ".rb": _HASH,
+    ".js": _SLASH, ".mjs": _SLASH, ".cjs": _SLASH, ".jsx": _SLASH, ".ts": _SLASH, ".tsx": _SLASH, ".gs": _SLASH,
+    ".go": _SLASH, ".rs": _SLASH, ".java": _SLASH, ".kt": _SLASH, ".swift": _SLASH, ".c": _SLASH, ".h": _SLASH,
+    ".cpp": _SLASH, ".css": ("/*", "*/"), ".scss": ("/*", "*/", "//"), ".html": ("<!--",), ".htm": ("<!--",),
+}
+
+
+def _comment_text(rel: str, line: str) -> str:
+    """Return the stripped line when it is a comment in this file's language, else an empty string.
+
+    Args:
+        rel: Repo-relative file path (its suffix selects the comment syntax).
+        line: Source line without the diff marker.
+
+    Returns:
+        The stripped comment line, or `""` when the line is not a comment.
+    """
+    text = line.strip()
+    prefixes = COMMENT_PREFIXES.get(Path(rel).suffix.lower(), ())
+    return text if prefixes and text.startswith(prefixes) else ""
+
+
+DEF_RE = re.compile(r"^\s*(?:async\s+def|def|class)\s+\w+")
+
+
+def _diff_comment_lines(diff: str) -> tuple[list[str], list[str]]:
+    """Split a unified diff into removed and added comment lines.
+
+    Not deletions (ISSUE-020): a Python function or class deleted as a whole takes its docstring
+    and comments with it (dead code), and a comment replaced by another comment in the same hunk
+    was reworded to match changed behaviour (the removed text is reported as added too).
+
+    Args:
+        diff: Output of `git diff --unified=0`.
+
+    Returns:
+        `(removed, added)` stripped comment lines.
+    """
+    removed: list[str] = []
+    added: list[str] = []
+    hunk_removed: list[str] = []
+    hunk_added: list[str] = []
+
+    def flush() -> None:
+        """Close one hunk: a removed comment answered by an added one in the same hunk was reworded (ISSUE-020)."""
+        paired = min(len(hunk_removed), len(hunk_added))
+        removed.extend(hunk_removed)
+        added.extend(hunk_removed[:paired] + hunk_added[paired:])
+        hunk_removed.clear()
+        hunk_added.clear()
+
+    current = ""
+    block = -1  # indent of a Python def/class removed as a whole; its docstring goes with it (ISSUE-020)
+    for ln in diff.splitlines():
+        if ln.startswith(("--- ", "+++ ", "@@")):
+            flush()
+            if not ln.startswith("@@"):
+                current = ln[6:] if ln[4:6] in ("a/", "b/") else current
+            continue
+        if not ln.startswith("-"):
+            block = -1
+        elif current.endswith(".py"):
+            body = ln[1:]
+            indent = len(body) - len(body.lstrip())
+            if DEF_RE.match(body):
+                block = indent
+                continue
+            if block >= 0 and (not body.strip() or indent > block):
+                continue
+            block = -1
+        bucket = hunk_removed if ln.startswith("-") else hunk_added if ln.startswith("+") else None
+        comment = _comment_text(current, ln[1:]) if bucket is not None else ""
+        if comment:
+            bucket.append(comment)
+    flush()
+    return removed, added
+
+
+def _untracked_comment_lines(root: Path) -> list[str]:
+    """Collect comment lines from untracked (new) files, so code moved into a new file counts as kept.
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        Stripped comment lines of every untracked, non-ignored file.
+    """
+    res = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=root, capture_output=True, text=True)
+    lines: list[str] = []
+    for rel in res.stdout.splitlines() if res.returncode == 0 else []:
+        try:
+            text = (root / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        lines += [c for c in (_comment_text(rel, ln) for ln in text.splitlines()) if c]
+    return lines
+
+
+def count_removed_comments(root: Path, staged_only: bool = False) -> int:
+    """Count comment lines the diff deletes that are not re-added anywhere (moved code is not a deletion).
+
+    Args:
+        root: Project root directory.
+        staged_only: When True, inspect only the staged diff (`--cached`) and ignore untracked files.
+
+    Returns:
+        Number of deleted comment lines that do not reappear in the diff or in new files.
+    """
+    # Deleting or moving a whole file is not "deleting someone's comments": --no-renames turns a move
+    # into delete + add, and --diff-filter=d drops deleted files (migration removes legacy/ this way).
+    base = ["git", "diff", "--no-renames", "--diff-filter=d", "--unified=0"]
+    cmd = [*base, "--cached"] if staged_only else [*base, "HEAD"]
+    res = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+    if res.returncode != 0:
+        return 0
+    removed, added = _diff_comment_lines(res.stdout)
+    if not staged_only:
+        added += _untracked_comment_lines(root)
+    remaining = {}
+    for line in removed:
+        remaining[line] = remaining.get(line, 0) + 1
+    for line in added:
+        if remaining.get(line):
+            remaining[line] -= 1
+    return sum(remaining.values())
+
+
 def removed_comment_issues(root: Path, staged_only: bool = False) -> list[dict]:
     """Warn when the uncommitted diff deletes many existing comment lines.
+
+    Comment syntax depends on the file type, and comments moved verbatim to another file
+    (including a new untracked file) are not counted (SPEC-003 R1.5).
 
     Args:
         root: Project root directory.
@@ -631,14 +879,7 @@ def removed_comment_issues(root: Path, staged_only: bool = False) -> list[dict]:
     Returns:
         An IMPORTANT finding when more than 3 comment lines are deleted, else nothing.
     """
-    cmd = ["git", "diff", "--cached", "--unified=0"] if staged_only else ["git", "diff", "HEAD", "--unified=0"]
-    res = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
-    if res.returncode != 0:
-        return []
-    removed = sum(
-        1 for ln in res.stdout.splitlines()
-        if ln.startswith("-") and not ln.startswith("---") and ln[1:].strip().startswith(("#", "//", '"""', "/*", "*"))
-    )
+    removed = count_removed_comments(root, staged_only)
     if removed <= 3:
         return []
     return [_issue("IMPORTANT", "(git diff)", 1, f"[Surgical] 本次修改刪除了 {removed} 行既有註解；除非是自己剛寫的，否則不要刪除既有註解。")]
@@ -783,7 +1024,7 @@ def defer_legacy_moves(issues: list[dict], moves: set[str]) -> list[dict]:
     return out
 
 
-def _audit_single_file(f: Path, text: str, rel: str, layer: str | None, ctx: tuple[dict, list[tuple[str, str]]]) -> list[dict]:
+def _audit_single_file(f: Path, text: str, rel: str, layer: str | None, ctx: tuple[dict, list[tuple[str, str]], object]) -> list[dict]:
     """Run all file-level checks on one source file.
 
     Args:
@@ -791,13 +1032,14 @@ def _audit_single_file(f: Path, text: str, rel: str, layer: str | None, ctx: tup
         text: File contents.
         rel: Repo-relative POSIX path.
         layer: Architectural layer name or None.
-        ctx: Tuple of `(config, secret_patterns)`.
+        ctx: Tuple of `(config, secret_patterns, secret_rules module or None)`.
 
     Returns:
         List of findings for this file.
     """
-    config, patterns = ctx
+    config, patterns, rules = ctx
     issues = secret_issues(text, rel, patterns)
+    issues += [_issue(sev, rel, line, msg) for sev, line, msg in guard_security.credential_issues(text, f.suffix, rules)]
     if f.suffix in (".py", *BRACE_LANG_PATTERNS):
         issues += file_size_issues(text, rel, config["quality"])
     if f.suffix == ".py":
@@ -809,20 +1051,23 @@ def _audit_single_file(f: Path, text: str, rel: str, layer: str | None, ctx: tup
     return issues
 
 
-def run_review(root: Path, allow_legacy_moves: bool = False, staged_only: bool = False) -> tuple[list[dict], bool]:
-    """Audit the project (or only staged files when `staged_only` is True).
+def run_review(root: Path, allow_legacy_moves: bool = False, staged_only: bool = False,
+               only_files: set[str] | None = None) -> tuple[list[dict], bool]:
+    """Audit the project (or only staged files when `staged_only` is True, or only `only_files`).
 
     Args:
         root: Project root directory.
         allow_legacy_moves: Defer docs/size/layer findings of files staged as unchanged moves out of `legacy/`.
         staged_only: When True, emit per-file issues only for currently staged files (paired calls still scan all).
+        only_files: Repo-relative files to review (`agentctl check --changed`); None reviews everything.
 
     Returns:
         Tuple of findings and whether the review passed (no blocking CRITICAL findings).
     """
     config, pc_mod = _load_project_cfg(root)
     patterns = getattr(pc_mod, "SECRET_PATTERNS", FALLBACK_SECRET_PATTERNS)
-    staged_set = (staged_source_files(root) | head_legacy_moves(root)) if staged_only else None
+    rules = guard_security.load_secret_rules(root)
+    staged_set = (staged_source_files(root) | head_legacy_moves(root)) if staged_only else only_files
     issues: list[dict] = []
     all_text = ""
     for f in iter_source_files(root, config, pc_mod):
@@ -832,9 +1077,12 @@ def run_review(root: Path, allow_legacy_moves: bool = False, staged_only: bool =
         if staged_set is not None and rel not in staged_set:
             continue
         layer = pc_mod.detect_layer(rel, config) if pc_mod is not None else None  # type: ignore[attr-defined]
-        issues += _audit_single_file(f, text, rel, layer, (config, patterns))
+        issues += _audit_single_file(f, text, rel, layer, (config, patterns, rules))
     issues += paired_call_issues(all_text, config)
+    if not staged_only:  # a project-wide count: pre-commit sees only staged files, `check` and CI count everything
+        issues += debt_issues(root, config, pc_mod)
     issues += removed_comment_issues(root, staged_only=staged_only)
+    issues += [_issue(sev, msg.split("`")[1], line, msg) for sev, line, msg in guard_web.edited_migration_issues(root)]
     if allow_legacy_moves:
         issues = defer_legacy_moves(issues, staged_legacy_moves(root))
     blocking = bool(config["quality"].get("block_on_critical", True)) and any(i["severity"] == "CRITICAL" for i in issues)
@@ -855,7 +1103,8 @@ def print_report(issues: list[dict], quiet: bool) -> None:
             print("✅ 沒有發現問題（註解、分層、秘密、函式大小皆符合設定）。")
     for item in shown:
         icon = "🚨" if item["severity"] == "CRITICAL" else "⚠️"
-        print(f"  {icon} [{item['severity']}] {item['file']}:L{item['line']} ➔ {item['msg']}")
+        rule = f" [{item['rule']}] 修正：{item['fix']}" if item.get("rule") else ""
+        print(f"  {icon} [{item['severity']}] {item['file']}:L{item['line']} ➔ {item['msg']}{rule}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -871,11 +1120,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("target", nargs="?", default=".", help="專案根目錄")
     parser.add_argument("--json", action="store_true", help="以 JSON 輸出")
     parser.add_argument("--quiet", action="store_true", help="只輸出 CRITICAL（給 git hook 使用）")
+    parser.add_argument("--strict", action="store_true",
+                        help="IMPORTANT 警告也算不通過（agentctl check 在 [quality] warnings_fail = true 時使用，SPEC-007 R1.2）")
     parser.add_argument("--staged", action="store_true", help="只檢查已暫存 (staged) 的檔案，避免受其他並行修改干擾")
     parser.add_argument("--allow-legacy-moves", action="store_true",
                         help="本次 commit 從 legacy/ 原樣搬入的檔案，註解/大小/分層問題先降為警告（給 pre-commit 使用）")
+    parser.add_argument("--files", nargs="*", default=None, help="只檢查這些檔案（agentctl check --changed 使用）")
     args = parser.parse_args(argv)
-    issues, passed = run_review(Path(args.target).resolve(), args.allow_legacy_moves, staged_only=args.staged)
+    root = Path(args.target).resolve()
+    only = set(args.files) if args.files is not None else None
+    issues, passed = run_review(root, args.allow_legacy_moves, staged_only=args.staged, only_files=only)
+    if args.strict and any(i["severity"] == "IMPORTANT" for i in issues):
+        passed = False
+    registry = _registry()
+    if registry and not passed:  # rule-hit statistics (SPEC-003 R8.26): rule ID and time only
+        registry.log_rule_hits(root, [i.get("rule", "") for i in issues if i["severity"] == "CRITICAL"], "review_guard")
     if args.json:
         print(json.dumps({"passed": passed, "issues": issues}, ensure_ascii=False, indent=2))
     else:

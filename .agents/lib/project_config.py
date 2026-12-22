@@ -28,11 +28,18 @@ from pathlib import Path
 from typing import Any
 
 CONFIG_RELATIVE_PATH = Path(".agents") / "project.toml"
-FRAMEWORK_VERSION = "3.6.0"
+FRAMEWORK_VERSION = "3.17.0"
+# ruff rules new projects enable so the tool, not the agent's memory, enforces them (SPEC-010 R1)
+RUFF_RULES = ("E", "F", "W", "I", "B", "BLE001", "S110", "S112", "E722", "DTZ", "T20", "SLF001",
+              "S105", "S106", "S107", "S301", "S506", "S602", "S608")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "framework": {"version": FRAMEWORK_VERSION},
-    "project": {"name": "", "languages": [], "workspaces": []},
+    # visibility: "private" | "public" — public repos also block emails on push (SPEC-003 R2.8)
+    # scale: "feature" | "module" | "system" — the project's baseline (ADR-006, SPEC-003 R0.1)
+    "project": {"name": "", "languages": [], "workspaces": [], "visibility": "private", "scale": "system", "language": "zh-TW"},
+    # Licenses CI refuses (pip-licenses --partial-match); SPEC-003 R2.7
+    "security": {"license_deny": ["AGPL"]},
     "architecture": {
         "source_roots": ["src"],
         # Top -> bottom. A nested list means "same rank" (may not import each other upward).
@@ -61,10 +68,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "require_logger": False,
         "logger_exempt_layers": [],
     },
-    "commands": {"test": "", "lint": "", "typecheck": "", "dbcheck": "", "evals": ""},
+    # test_quick: fast subset for `agentctl check --tests --quick`; e2e: CI's parallel end-to-end job (SPEC-003 R3.4)
+    "commands": {"test": "", "test_quick": "", "e2e": "", "lint": "", "typecheck": "", "dbcheck": "", "evals": ""},
+    # coverage_min: whole-project percent CI requires (0 = report only); coverage_modules: {"src/x/services": 90}
+    # parallel_jobs: processes for `agentctl test --parallel` (0 = CPU count minus two, ROADMAP R-19)
+    "testing": {"coverage_min": 0, "coverage_modules": {}, "parallel_jobs": 0,
+                # Slow or tool-heavy tests run only by `agentctl check --extra` (SPEC-003 R6.4)
+                "optional": {"crud": False, "load": False, "security": False, "a11y": False, "visual": False, "commands": {}}},
     "skills": {"enabled": []},  # empty list = every skill installed in .agents/skills
     "agents": {
-        "adapters": ["claude", "gemini", "copilot", "cursor", "windsurf"],
+        # Only Claude Code and Antigravity (GEMINI.md) are supported (ADR-007, SPEC-003 R8.27)
+        "adapters": ["claude", "gemini"],
         "skill_link_dirs": [".claude/skills"],
         "require_agent_attribution": True,
     },
@@ -72,6 +86,18 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "git": {"push_reminder_threshold": 5},
     "release": {"version_files": []},  # empty list = auto-detect
     "tree": {"agents_md_depth": 2, "annotations": {}},
+    # Size budgets for what every conversation loads, and path-scoped standards (SPEC-003 R8.8, R8.15)
+    "context": {
+        "agents_md_max_chars": 4000,
+        "board_max_lines": 40,
+        "skill_md_max_lines": 500,
+        "always_loaded_max_chars": 12000,
+        "mcp_max_chars": 8000,  # MCP tool descriptions + input schemas an agent loads (SPEC-010 R13)
+        "mcp_measure": "",  # command printing that number, e.g. the template's `... template_mcp --measure`
+        "paths": {},
+    },
+    # Extra "user says -> command" rows for `agentctl help` (framework rows live in docs_tool.py)
+    "help": {"intents": []},
     "project_rules": {"paired_calls": [], "forbidden_imports": []},
 }
 
@@ -83,6 +109,7 @@ SECRET_PATTERNS = [
     (r"[0-9]{8,10}:AA[0-9A-Za-z_-]{30,}", "Telegram Bot Token"),
     (r"gh[opsu]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}", "GitHub Token"),
     (r"(?<![A-Za-z0-9])sk-ant-[0-9A-Za-z_-]{20,}", "Anthropic API Key"),
+    # the look-behind keeps words such as `Risk-Task-…` from matching (Refs: ISSUE-005)
     (r"(?<![A-Za-z0-9])sk-(?:proj-)?[0-9A-Za-z_-]{20,}", "OpenAI / Generic Secret Key"),
     (r"(?:AKIA|ASIA)[0-9A-Z]{16}", "AWS Access Key ID"),
     (r"xox[abposr]-[0-9A-Za-z-]{10,}", "Slack Token"),
@@ -103,6 +130,19 @@ AGENT_ENV_MARKERS = (
 # ---------------------------------------------------------------------------
 # Loading
 # ---------------------------------------------------------------------------
+
+
+def framework_dir(root: Path) -> Path:
+    """The framework's `.agents` folder serving `root`: the project's own copy, or the shared one (SPEC-009).
+
+    Args:
+        root: Project root.
+
+    Returns:
+        `root/.agents` when the project carries `.agents/bin`, else the folder this library was loaded from.
+    """
+    own = root / ".agents"
+    return own if (own / "bin").is_dir() else Path(__file__).resolve().parents[1]
 
 
 def find_project_root(start: Path | None = None) -> Path:
@@ -267,6 +307,8 @@ def detect_layer(rel_path: str, config: dict[str, Any]) -> str | None:
 # ---------------------------------------------------------------------------
 
 _TOML_VERSION_RE = re.compile(r'^(version\s*=\s*)"([^"]+)"', re.M)
+# Python files: `FRAMEWORK_VERSION = "x"` (the template, ISSUE-003) or `__version__ = "x"`
+_PY_VERSION_RE = re.compile(r'^((?:FRAMEWORK_VERSION|__version__)\s*=\s*)"([^"]+)"', re.M)
 
 
 def version_files(root: Path, config: dict[str, Any]) -> list[Path]:
@@ -460,7 +502,7 @@ def _read_version_from(path: Path) -> str | None:
     """Extract the version string from one version file.
 
     Args:
-        path: `package.json`, a `.toml` file, or a plain `VERSION` file.
+        path: `package.json`, a `.toml` file, a `.py` file with `FRAMEWORK_VERSION`/`__version__`, or `VERSION`.
 
     Returns:
         The version string, or None when the file has no version.
@@ -468,8 +510,8 @@ def _read_version_from(path: Path) -> str | None:
     text = path.read_text(encoding="utf-8")
     if path.name == "package.json":
         return str(json.loads(text).get("version") or "") or None
-    if path.suffix == ".toml":
-        match = _TOML_VERSION_RE.search(text)
+    if path.suffix in (".toml", ".py"):
+        match = (_TOML_VERSION_RE if path.suffix == ".toml" else _PY_VERSION_RE).search(text)
         return match.group(2) if match else None
     return text.strip() or None
 
@@ -485,9 +527,10 @@ def _write_version_to(path: Path, new_version: str) -> None:
         data = json.loads(path.read_text(encoding="utf-8"))
         data["version"] = new_version
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    elif path.suffix == ".toml":
+    elif path.suffix in (".toml", ".py"):
+        pattern = _TOML_VERSION_RE if path.suffix == ".toml" else _PY_VERSION_RE
         text = path.read_text(encoding="utf-8")
-        path.write_text(_TOML_VERSION_RE.sub(rf'\g<1>"{new_version}"', text, count=1), encoding="utf-8")
+        path.write_text(pattern.sub(rf'\g<1>"{new_version}"', text, count=1), encoding="utf-8")
     else:
         path.write_text(new_version + "\n", encoding="utf-8")
 
@@ -670,7 +713,7 @@ class _MiniToml:
         self.lines = text.splitlines()
 
     def parse(self) -> dict[str, Any]:
-        """Parse tables, dotted keys and (multi-line) arrays.
+        """Parse tables, arrays of tables, dotted keys and (multi-line) arrays.
 
         Returns:
             Parsed document as nested dictionaries.
@@ -688,7 +731,15 @@ class _MiniToml:
                 continue
             if not line:
                 continue
-            if line.startswith("[") and not line.startswith("[["):
+            if line.startswith("[["):
+                parts = _split_key(line[2:-2])
+                parent = data
+                for part in parts[:-1]:
+                    parent = parent.setdefault(part, {})
+                table = {}
+                parent.setdefault(parts[-1], []).append(table)
+                continue
+            if line.startswith("["):
                 table = data
                 for part in _split_key(line[1:-1]):
                     table = table.setdefault(part, {})

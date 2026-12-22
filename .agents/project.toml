@@ -10,6 +10,8 @@ addons = ["api"]
 languages = ["python"]
 # Monorepo: list workspace folders, e.g. ["apps/api", "packages/core"]
 workspaces = ["."]
+# Project scale: feature | module | system (ADR-006; `agentctl scale set` changes it)
+scale = "system"
 
 [architecture]
 # Folders scanned by build_graph.py and review_guard.py
@@ -46,7 +48,7 @@ evals = ""
 
 [skills]
 # Installed skills; `agentctl update` keeps exactly these up to date
-enabled = ["adr-issue-tracker", "api-adapter-scaffold", "code-review-guard", "compliance-scanner", "legacy-migration", "project-auditor", "session-closeout", "tdd-bugfix"]
+enabled = ["adr-issue-tracker", "api-adapter-scaffold", "code-review-guard", "legacy-migration", "session-closeout", "tdd-bugfix"]
 
 [agents]
 require_agent_attribution = true
@@ -71,3 +73,9 @@ agents_md_depth = 2
 paired_calls = []
 # Modules this project must not import ("module:reason"); checked by code-review-guard
 forbidden_imports = ["flask:新專案一律使用 FastAPI（見 docs/standards/ARCHITECTURE_RULES.md）"]
+
+[framework]
+# vendored: framework copied into .agents/bin and .agents/lib; external: shared per-version
+# cache ~/.cache/agentctl/<version>, fetched from source (SPEC-009, ADR-011)
+mode = "vendored"
+source = "https://github.com/chinkunlim/project-template.git"

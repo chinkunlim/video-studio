@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -46,6 +47,20 @@ TEMPLATE_MARKERS = {
     "README.md": "AI-assisted software project with standard structure and agent handoff.",
     "docs/architecture/ARCHITECTURE.md": "TODO: 用幾句話或一張圖說明主要元件",
 }
+
+
+def framework_lib(root: Path) -> Path:
+    """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        `root/.agents/lib`, or `$AGENTCTL_FRAMEWORK_DIR/lib` when the project keeps no copy.
+    """
+    own = root / ".agents" / "lib"
+    shared = os.environ.get("AGENTCTL_FRAMEWORK_DIR", "")
+    return own if own.is_dir() or not shared else Path(shared) / "lib"
 
 
 def legacy_files() -> list[str]:
@@ -102,7 +117,7 @@ def test_command() -> str:
     Returns:
         The command, or an empty string when none is configured.
     """
-    sys.path.insert(0, str(ROOT / ".agents" / "lib"))
+    sys.path.insert(0, str(framework_lib(ROOT)))
     import project_config  # type: ignore
 
     return str(project_config.load_config(ROOT)["commands"].get("test", "")).strip()
@@ -186,7 +201,7 @@ def switch_to_develop() -> int:
     text = re.sub(r"^forbidden_imports = .*$", lambda _m: f'forbidden_imports = ["{FLASK_RULE}"]', project_toml_text(), flags=re.M)
     toml.write_text(text, encoding="utf-8")
     title = "遷移批次（開發模式）：Flask → FastAPI 改寫（路由、請求驗證、模板 / 靜態檔）"
-    subprocess.run([sys.executable, ".agents/bin/agent_task.py", "create", title, "--paths", "src"], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "scripts/agentctl.py", "task", "create", title, "--paths", "src"], cwd=ROOT, check=True)  # works in external mode too
     section = (
         "\n## 7. 開發模式：Flask → FastAPI\n\n"
         "此專案已改為開發模式：`import flask` 會被 code-review-guard 擋下，`--verify` 要求 `pyproject.toml` 沒有 flask。\n"

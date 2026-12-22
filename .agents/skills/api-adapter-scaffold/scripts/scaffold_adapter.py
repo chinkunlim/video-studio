@@ -8,10 +8,14 @@ Purpose:
         immutable DTO, raising `ProviderError` on malformed responses;
       - `tests/fixtures/<name>_sample.json`           : a saved sample response;
       - `tests/test_<name>_adapter.py`                : an offline unit test (no network).
+    With `--with browser` (sites that need a login, SPEC-015) it creates instead
+    `<pkg>/adapters/browser/<name>_session.py`, `<name>_selectors.py` and `tests/test_<name>_session.py`
+    from `browser_templates.py` (RULE-CODE-090–096).
     Every generated function is fully documented so it passes code-review-guard.
 
 Usage:
     python3 .agents/skills/api-adapter-scaffold/scripts/scaffold_adapter.py --name brave_search --category search
+    python3 .agents/skills/api-adapter-scaffold/scripts/scaffold_adapter.py --name portal --with browser
 """
 from __future__ import annotations
 
@@ -19,6 +23,9 @@ import argparse
 from pathlib import Path
 import re
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from browser_templates import SELECTORS_TEMPLATE, SESSION_TEMPLATE, SESSION_TEST_TEMPLATE  # noqa: E402
 
 ADAPTER_TEMPLATE = '''"""Adapter for the {name} API: converts raw responses into internal DTOs.
 
@@ -206,6 +213,41 @@ def scaffold_adapter(root: Path, category: str, name: str) -> list[Path]:
     return list(files)
 
 
+def scaffold_browser(root: Path, category: str, name: str) -> list[Path]:
+    """Create the browser login session, its selectors and an offline test (SPEC-015).
+
+    Args:
+        root: Project root.
+        category: Sub-folder under `adapters/` (default `browser`).
+        name: Adapter name, e.g. `portal`.
+
+    Returns:
+        Paths of the created files.
+
+    Raises:
+        FileExistsError: When the session module already exists.
+    """
+    clean = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_")
+    cls = "".join(part.title() for part in clean.split("_"))
+    pkg_dir = find_package_dir(root)
+    adapter_dir = pkg_dir / "adapters" / category
+    ensure_package(pkg_dir / "adapters", "Adapters layer: external APIs, databases, file and network I/O.")
+    ensure_package(adapter_dir, f"{category.title()} adapters.")
+    session_file = adapter_dir / f"{clean}_session.py"
+    if session_file.exists():
+        raise FileExistsError(f"{session_file.relative_to(root)} already exists")
+    module = ".".join(session_file.relative_to(root / "src").with_suffix("").parts)
+    files = {
+        session_file: SESSION_TEMPLATE.format(name=clean),
+        adapter_dir / f"{clean}_selectors.py": SELECTORS_TEMPLATE.format(name=clean),
+        root / "tests" / f"test_{clean}_session.py": SESSION_TEST_TEMPLATE.format(name=clean, cls=cls, module=module),
+    }
+    for path, content in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return list(files)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Command-line entry point.
 
@@ -216,12 +258,15 @@ def main(argv: list[str] | None = None) -> int:
         Process exit code.
     """
     parser = argparse.ArgumentParser(description="API Adapter 防腐層與離線測試產生器（Python）")
-    parser.add_argument("--category", default="search", help="adapters 下的子資料夾，例如 search / llm / messaging")
+    parser.add_argument("--category", default="search", help="adapters 下的子資料夾，例如 search / llm / messaging（--with browser 時預設 browser）")
     parser.add_argument("--name", required=True, help="Adapter 名稱，例如 brave_search")
+    parser.add_argument("--with", dest="kind", choices=["browser"], default="", help="browser：需要登入的網站（Chrome 登入資料夾、驗證後才取代登入狀態；SPEC-015）")
     args = parser.parse_args(argv)
     root = find_root()
+    category = re.sub(r"[^a-z0-9_]+", "_", ("browser" if args.kind and args.category == "search" else args.category).lower())
     try:
-        created = scaffold_adapter(root, re.sub(r"[^a-z0-9_]+", "_", args.category.lower()), args.name)
+        make = scaffold_browser if args.kind == "browser" else scaffold_adapter
+        created = make(root, category, args.name)
     except (FileNotFoundError, FileExistsError) as exc:
         print(f"❌ {exc}", file=sys.stderr)
         return 1
