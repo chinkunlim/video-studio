@@ -127,3 +127,7 @@
 ### [2026-11-16 03:44 UTC] 認領任務 `TASK-010` (Build notebooklm-batch-studio style Web UI with full settings and Antigravity agy-cli chat planner) (by `antigravity`)
 - **相關範圍**: `-`
 - **接棒自**: `antigravity`
+
+### [2026-11-16 03:47 UTC] 完成任務 `TASK-010` — Build notebooklm-batch-studio style Web UI with full settings and Antigravity agy-cli chat planner (by `antigravity`)
+- **狀態**: ✅ 已完成 (`done`)
+- **完成摘要**: Built notebooklm-batch-studio style Web UI (forest/sage/espresso + light/dark), full job.toml/script.md/brief.md/vocabulary.tsv/.env editors, asset upload, video/contact-sheet preview, and Antigravity agy-cli live chat drawer with typing indicator; 44/44 tests pass.
