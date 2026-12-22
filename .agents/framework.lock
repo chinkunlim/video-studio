@@ -1,7 +1,7 @@
 {
-  "framework_version": "3.17.1",
-  "template_commit": "ac63ee4",
-  "installed_at": "2026-12-22T18:44:37Z",
+  "framework_version": "3.17.2",
+  "template_commit": "2df7e43",
+  "installed_at": "2026-12-22T18:50:14Z",
   "skills": [
     "adr-issue-tracker",
     "api-adapter-scaffold",
@@ -75,9 +75,9 @@
     ".agents/lib/optional_tests.py": "d09e6a7fa3dc04cdd2f35bff23412975e7e6e7aa4bff24957781af1f61bfcb91",
     ".agents/lib/path_rules.py": "2594989e8e6656710ce139ab4cef6c52f161298506359124a91cfa546db2e2f3",
     ".agents/lib/peers.py": "eac1b69442ad02bbb4edf7f79796384027e0978f41673781fd1b5d501333c98c",
-    ".agents/lib/project_config.py": "794664dcbab0aeb121dff1c441a77ddf157467929ea428f718156267dc1b91b0",
+    ".agents/lib/project_config.py": "34097f8a150d3174403ab4221b1ee2e8a1fe1c4f5322fb09063c31b299c7d96a",
     ".agents/lib/record_gate.py": "b855d83ca323dbef5bac639865b885b4886800f889577e528fb135105083dbbe",
-    ".agents/lib/records_audit.py": "edf84d451573824d4c002c9bde431f89508297dacdf2bd54abfb4c16a411ccc1",
+    ".agents/lib/records_audit.py": "afcb7952d5423af553e8792a0d7cd3a0d37ac1e95c8e482ac0f09039516a324b",
     ".agents/lib/records_io.py": "8b28d5a086c382b7c57abf96196de90179599228a7ed5694d21821a8d9bd448c",
     ".agents/lib/release_tools.py": "7604950e021ea30c43339fb479b860009a8e74d5b66ae28044539cd6068ae188",
     ".agents/lib/roadmap.py": "6ef1ce35f9aab01cec69df80d444392a585e2d8d3c8b76ec7ab4a1e7d1e5e001",

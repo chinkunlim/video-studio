@@ -6,7 +6,7 @@ Purpose:
     `agentctl check` catch them every time instead.
 
     - `regression_problem`: a resolved ISSUE's 防回歸 section must name tests (method `test_…` or
-      class `…Test`) that exist under `tests/`.
+      class `…Test`) that exist under `tests/`, or a JS/TS test file (`test/x.test.mjs`) that exists (ISSUE-045).
     - `adr_code_problems`: every path pattern in the 相關程式 column of `DECISIONS.md` must match a
       tracked file.
 """
@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 TEST_FILE_RE = re.compile(r"(tests/[\w/.-]+\.py)")
 TEST_NAME_RE = re.compile(r"\b(test_\w+)\b(?!\.py)")
 TEST_CLASS_RE = re.compile(r"\b([A-Z]\w*Test)\b")
+JS_TEST_FILE_RE = re.compile(r"([\w./-]+\.(?:test|spec)\.(?:mjs|cjs|js|jsx|ts|tsx))")
 
 
 def regression_section(text: str) -> str:
@@ -49,10 +50,14 @@ def regression_problem(root: Path, text: str) -> str:
         A reason, or "" when every named test exists.
     """
     section = regression_section(text)
+    js_files = list(dict.fromkeys(JS_TEST_FILE_RE.findall(section)))  # JS/TS tests are named by their file (ISSUE-045)
+    if js_files:
+        gone = [f for f in js_files if not (root / f).is_file()]
+        return "「防回歸」寫的測試找不到：" + "、".join(gone) if gone else ""
     names = list(dict.fromkeys(TEST_NAME_RE.findall(section)))
     classes = list(dict.fromkeys(TEST_CLASS_RE.findall(section)))
     if not names and not classes:
-        return "「防回歸」沒有寫測試名稱（`test_…` 或 `…Test` 類別）"
+        return "「防回歸」沒有寫測試名稱（`test_…`、`…Test` 類別，或 `x.test.mjs` 這類 JS/TS 測試檔）"
     files = [root / f for f in TEST_FILE_RE.findall(section) if (root / f).is_file()]
     if not files:
         files = sorted((root / "tests").rglob("*.py")) if (root / "tests").is_dir() else []
