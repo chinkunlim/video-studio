@@ -43,8 +43,11 @@ def is_test(path: str) -> bool:
         path: Repo-relative path.
 
     Returns:
-        True for files under a tests folder or named like a test.
+        True for files under a tests folder or named like a test; never for framework files under `.agents/`
+        (for example `.agents/bin/test_cmd.py`, Refs: ISSUE-044).
     """
+    if path.startswith(".agents/"):
+        return False
     name = Path(path).name
     return path.startswith(("tests/", "test/")) or "/tests/" in path or name.startswith("test_") or ".test." in name or ".spec." in name
 
