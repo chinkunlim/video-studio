@@ -9,9 +9,9 @@
 
 Running SadTalker inference.py on 152s narration audio fails with MPS backend out of memory (17.08 GiB allocated, max 20.13 GiB).
 
-- **錯誤訊息**：TODO（貼上完整訊息或 log 片段）
-- **重現步驟**：TODO
-- **影響範圍**：TODO
+- **錯誤訊息**：`RuntimeError: MPS backend out of memory (MPS allocated: 17.08 GiB, other allocations: 460.03 MiB, max allowed: 20.13 GiB). Tried to allocate 2.79 GiB on private pool.`
+- **重現步驟**：在 Apple Silicon MPS 上直接對 > 2 分鐘的完整旁白音檔（如 `descartes-cogito` 的 152s 旁白）執行 `SadTalker/inference.py`。
+- **影響範圍**：所有超過約 1 分鐘的 SadTalker 對嘴合成任務。
 
 ## 2. 根本原因
 

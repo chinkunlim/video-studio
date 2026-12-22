@@ -7,6 +7,7 @@ All notable changes to **video-studio** are documented here
 
 ### Added
 - feat(narrate,avatar): add inline multi-voice TTS, word-safe bilingual splits, and transparent frameless avatar overlay (by `@Antigravity`)
+- feat(avatar): add `stage-bottom-right` PiP placement in `overlay_avatar_pip` for framed canvas layouts (by `@Antigravity`)
 - feat(release): add `output/<job>/releases/<vN>/` final deliverable publishing with hardlink and auto-demotion of previous releases across HTTP API, MCP (`confirm=True`), CLI (`video publish`), and Web UI Step 4 (`TASK-015`, by `@Antigravity`)
 - feat(avatar,subtitles): support circular PiP mask, time-based bottom-right to bottom-left `switch_to_left_sec`, and `has_subtitle_band` / `margin_bottom` full-bleed subtitle burning (by `@Antigravity`)
 
@@ -18,6 +19,9 @@ All notable changes to **video-studio** are documented here
 - fix(narrate,avatar): refresh takes after generation and burn SRT subtitles after avatar overlay (by `@Antigravity`)
 - fix(issues/services): fix issues/services logic (ADR-004, ADR-006, ISSUE-003, ISSUE-004, ISSUE-005, ISSUE-006, TASK-009, TASK-010, TASK-015, TASK-016) (by `@Antigravity`)
 - fix(avatar,subtitles): chunk SadTalker >25s audio to prevent MPS OOM (`ISSUE-006`), transcode SadTalker output to H.264, enforce monotonic bilingual cue matching, and protect ASCII tokens in CJK clause splitting (by `@Antigravity`)
+
+### Documentation
+- docs(issues): update issues documentation (TASK-015) (by `@antigravity`)
 
 ## [0.2.0] - 2026-11-22
 
