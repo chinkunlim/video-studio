@@ -5,10 +5,10 @@
 <!-- LIVE_STATE_START -->
 ## 📊 即時狀態看板 (Live Snapshot)
 
-- **最後更新時間**: `2026-12-22 17:58 UTC`
-- **最近操作 Agent**: `antigravity`
+- **最後更新時間**: `2026-12-22 17:59 UTC`
+- **最近操作 Agent**: `Antigravity`
 - **目前 Git 分支**: `main`
-- **最新 Git Commit**: `e62c534 chore(tooling): update tooling tooling and config (ADR-004, ADR-006, ISSUE-003, ISSUE-004, ISSUE-005, ISSUE-006, TASK-009, TASK-010, TASK-015, TASK-016) [agent:antigravity]`
+- **最新 Git Commit**: `5676a6d docs(issues): update issues documentation (TASK-015) [agent:antigravity]`
 
 ### 🎯 進行中 / 待接手任務 (Active & Handed-Off Tasks)
 
@@ -19,6 +19,14 @@
 <!-- LIVE_STATE_END -->
 
 ## 📜 交接與活動時間軸 (Handoff & Activity Timeline)
+
+### [2026-12-22 17:59 UTC] Session Closeout (結束對話收尾) (by `Antigravity`)
+- **檢查結果**: 測試與 Code Review Guard 通過
+- **目標**: Complete descartes-cogito v6 educational video with unified male TTS, synced animations, framed canvas, custom 51-cue bilingual subtitles, and chunked transpare
+- **錯誤與根因**: ISSUE-006: SadTalker MPS OOM on >2min audio (make_animation.py torch.stack) -> resolved via <=25s chunking and ffmpeg concat; HyperFrames overrides outer .stage
+- **下一步**: User can review descartes-cogito v6 in Web Studio (http://127.0.0.1:8772) and optionally publish final release or backup to iCloud
+- **交接備註**: descartes-cogito v6 lip-synced video, framed layout, 51-cue subtitles, and 64 unit tests all verified passing
+- **本機對話紀錄**: `.agents/conversations/2026-12-23-0159-Antigravity-summary.md`（只在這台電腦）
 
 ### [2026-12-22 17:58 UTC] Session Closeout (結束對話收尾) (by `antigravity`)
 - **檢查結果**: 測試與 Code Review Guard 通過
@@ -108,7 +116,3 @@
 ### [2026-11-16 03:48 UTC] 認領任務 `TASK-011` (Upgrade Web UI with full voice/language settings, notebooklm-batch-studio layout polish, toast notifications, and WYSIWYG layout tune guides) (by `Antigravity`)
 - **相關範圍**: `-`
 - **接棒自**: `Antigravity`
-
-### [2026-11-16 03:48 UTC] 建立任務 `TASK-011`: Upgrade Web UI with full voice/language settings, notebooklm-batch-studio layout polish, toast notifications, and WYSIWYG layout tune guides (by `Antigravity`)
-- **狀態**: `in_progress`
-- **相關範圍**: `-`

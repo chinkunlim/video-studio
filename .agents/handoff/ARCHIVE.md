@@ -131,3 +131,7 @@
 ### [2026-11-16 03:47 UTC] 完成任務 `TASK-010` — Build notebooklm-batch-studio style Web UI with full settings and Antigravity agy-cli chat planner (by `antigravity`)
 - **狀態**: ✅ 已完成 (`done`)
 - **完成摘要**: Built notebooklm-batch-studio style Web UI (forest/sage/espresso + light/dark), full job.toml/script.md/brief.md/vocabulary.tsv/.env editors, asset upload, video/contact-sheet preview, and Antigravity agy-cli live chat drawer with typing indicator; 44/44 tests pass.
+
+### [2026-11-16 03:48 UTC] 建立任務 `TASK-011`: Upgrade Web UI with full voice/language settings, notebooklm-batch-studio layout polish, toast notifications, and WYSIWYG layout tune guides (by `Antigravity`)
+- **狀態**: `in_progress`
+- **相關範圍**: `-`
