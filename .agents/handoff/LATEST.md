@@ -6,9 +6,9 @@
 ## 📊 即時狀態看板 (Live Snapshot)
 
 - **最後更新時間**: `2026-12-22 17:58 UTC`
-- **最近操作 Agent**: `Antigravity`
+- **最近操作 Agent**: `antigravity`
 - **目前 Git 分支**: `main`
-- **最新 Git Commit**: `4f72ce5 chore(framework): update to v3.6.0 [agent:update_all]`
+- **最新 Git Commit**: `7eeb890 fix(issues/services): fix issues/services logic (ADR-004, ADR-006, ISSUE-003, ISSUE-004, ISSUE-005, ISSUE-006, TASK-009, TASK-010, TASK-015, TASK-016) [agent:Antigravity]`
 
 ### 🎯 進行中 / 待接手任務 (Active & Handed-Off Tasks)
 
@@ -19,6 +19,14 @@
 <!-- LIVE_STATE_END -->
 
 ## 📜 交接與活動時間軸 (Handoff & Activity Timeline)
+
+### [2026-12-22 17:58 UTC] Session Closeout (結束對話收尾) (by `antigravity`)
+- **檢查結果**: 測試與 Code Review Guard 通過
+- **目標**: Wrap up bilingual subtitle/avatar/UI improvements and verify full test suite
+- **錯誤與根因**: SadTalker MPS OOM and RGBA portrait fill documented in docs/known-issues/006-sadtalker-mps-oom.md; SRT subtitle burn order fixed after avatar overlay
+- **下一步**: Continue lecture video refinement or publish final release via Step 4 / video publish
+- **交接備註**: All 64 tests and agentctl check pass; docs and known issues synced before closeout
+- **本機對話紀錄**: `.agents/conversations/2026-12-23-0158-antigravity-2-summary.md`（只在這台電腦）
 
 ### [2026-12-22 17:58 UTC] Session Closeout (結束對話收尾) (by `Antigravity`)
 - **檢查結果**: 測試與 Code Review Guard 通過
@@ -100,7 +108,3 @@
 ### [2026-11-16 03:47 UTC] 完成任務 `TASK-010` — Build notebooklm-batch-studio style Web UI with full settings and Antigravity agy-cli chat planner (by `antigravity`)
 - **狀態**: ✅ 已完成 (`done`)
 - **完成摘要**: Built notebooklm-batch-studio style Web UI (forest/sage/espresso + light/dark), full job.toml/script.md/brief.md/vocabulary.tsv/.env editors, asset upload, video/contact-sheet preview, and Antigravity agy-cli live chat drawer with typing indicator; 44/44 tests pass.
-
-### [2026-11-16 03:44 UTC] 認領任務 `TASK-010` (Build notebooklm-batch-studio style Web UI with full settings and Antigravity agy-cli chat planner) (by `antigravity`)
-- **相關範圍**: `-`
-- **接棒自**: `antigravity`
