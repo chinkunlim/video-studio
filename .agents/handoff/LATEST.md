@@ -5,10 +5,10 @@
 <!-- LIVE_STATE_START -->
 ## 📊 即時狀態看板 (Live Snapshot)
 
-- **最後更新時間**: `2026-11-22 13:26 UTC`
-- **最近操作 Agent**: `antigravity`
+- **最後更新時間**: `2026-12-22 17:58 UTC`
+- **最近操作 Agent**: `Antigravity`
 - **目前 Git 分支**: `main`
-- **最新 Git Commit**: `dd8cb81 chore(compliance): align AGENTS rules, skills config, and feedback status with v3.6.0 [agent:antigravity]`
+- **最新 Git Commit**: `4f72ce5 chore(framework): update to v3.6.0 [agent:update_all]`
 
 ### 🎯 進行中 / 待接手任務 (Active & Handed-Off Tasks)
 
@@ -19,6 +19,18 @@
 <!-- LIVE_STATE_END -->
 
 ## 📜 交接與活動時間軸 (Handoff & Activity Timeline)
+
+### [2026-12-22 17:58 UTC] Session Closeout (結束對話收尾) (by `Antigravity`)
+- **檢查結果**: 測試與 Code Review Guard 通過
+- **目標**: Align DATA_DIR to role-based directories and implement output/<job>/releases/ publishing
+- **錯誤與根因**: timing.latest_version required narration.wav so publish_release resolves version directories directly; Job and OpenWebUI adapters updated for state/<job>/job.to
+- **下一步**: Continue video production in Web UI (Tailscale https://lims-macbook-pro.tail7c4181.ts.net:8772) or add new jobs using the role-based DATA_DIR layout
+- **交接備註**: Aligned DATA_DIR role layout, published lecture v2 to releases/, verified 56 tests and Tailscale Web UI
+- **本機對話紀錄**: `.agents/conversations/2026-12-23-0158-Antigravity-summary.md`（只在這台電腦）
+
+### [2026-12-22 17:58 UTC] 完成任務 `TASK-015` — Align DATA_DIR role layout and add output releases publishing (by `Antigravity`)
+- **狀態**: ✅ 已完成 (`done`)
+- **完成摘要**: (無)
 
 ### [2026-11-22 13:26 UTC] 任務交接 `TASK-016` — Refactor 45 pre-existing Code Review Guard IMPORTANT warnings (by `antigravity`)
 - **交接狀態**: 🟠 `handed_off` (`antigravity` ➔ `any`)
@@ -92,11 +104,3 @@
 ### [2026-11-16 03:44 UTC] 認領任務 `TASK-010` (Build notebooklm-batch-studio style Web UI with full settings and Antigravity agy-cli chat planner) (by `antigravity`)
 - **相關範圍**: `-`
 - **接棒自**: `antigravity`
-
-### [2026-11-16 03:44 UTC] 建立任務 `TASK-010`: Build notebooklm-batch-studio style Web UI with full settings and Antigravity agy-cli chat planner (by `antigravity`)
-- **狀態**: `in_progress`
-- **相關範圍**: `-`
-
-### [2026-11-16 03:36 UTC] 完成任務 `TASK-009` — Add edge-tts dual TTS engine and HTML/GSAP/HyperFrames rendering mode (by `antigravity`)
-- **狀態**: ✅ 已完成 (`done`)
-- **完成摘要**: Integrated edge-tts (uv) alongside Voicebox and HyperFrames+GSAP HTML rendering (pnpm) across CLI, FastAPI, MCP, and Open WebUI, with ADR-004, SPEC-005, and 41/41 passing tests.

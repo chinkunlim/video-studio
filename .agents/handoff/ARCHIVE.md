@@ -115,3 +115,11 @@
 ### [2026-11-16 03:24 UTC] 認領任務 `TASK-009` (Add edge-tts dual TTS engine and HTML/GSAP/HyperFrames rendering mode) (by `antigravity`)
 - **相關範圍**: `-`
 - **接棒自**: `antigravity`
+
+### [2026-11-16 03:36 UTC] 完成任務 `TASK-009` — Add edge-tts dual TTS engine and HTML/GSAP/HyperFrames rendering mode (by `antigravity`)
+- **狀態**: ✅ 已完成 (`done`)
+- **完成摘要**: Integrated edge-tts (uv) alongside Voicebox and HyperFrames+GSAP HTML rendering (pnpm) across CLI, FastAPI, MCP, and Open WebUI, with ADR-004, SPEC-005, and 41/41 passing tests.
+
+### [2026-11-16 03:44 UTC] 建立任務 `TASK-010`: Build notebooklm-batch-studio style Web UI with full settings and Antigravity agy-cli chat planner (by `antigravity`)
+- **狀態**: `in_progress`
+- **相關範圍**: `-`

@@ -15,6 +15,7 @@ from video_studio.config.settings import load_config
 
 logger = logging.getLogger(__name__)
 DEFAULT_PORTRAIT_BG_RGB = (245, 242, 235)
+SADTALKER_MAX_CHUNK_SEC = 25.0
 
 
 @dataclass(frozen=True)
@@ -242,25 +243,14 @@ def render_lightweight_avatar(
     return out_mp4
 
 
-def render_sadtalker_avatar(
-    image_path: Path,
-    audio_path: Path,
-    out_mp4: Path,
-    sadtalker_dir: Path,
-) -> Path:
-    """Render Route A lip-synced talking-head video via isolated SadTalker installation.
+def _assert_sadtalker_ready(sadtalker_dir: Path) -> None:
+    """Validate that SadTalker venv and checkpoints exist before inference.
 
     Args:
-        image_path: Source portrait image.
-        audio_path: Narration audio track.
-        out_mp4: Destination MP4 path.
-        sadtalker_dir: Path to isolated SadTalker repo with .venv and checkpoints/.
-
-    Returns:
-        Path to generated SadTalker MP4.
+        sadtalker_dir: Path to isolated SadTalker repo.
 
     Raises:
-        ProviderError: If SadTalker is not ready or inference fails.
+        RuntimeError: If SadTalker is not ready.
     """
     status = avatar_environment_status(sadtalker_dir)["sadtalker"]
     if not status["ready"]:
@@ -269,10 +259,30 @@ def render_sadtalker_avatar(
             f"venv={status['venv_ready']}, checkpoints={len(status['checkpoints'])}）。"
             "請先補齊 SadTalker 模型權重，或改用 Route B (lightweight)。"
         )
+
+
+def _run_sadtalker_single(
+    sadtalker_dir: Path,
+    src_img: Path,
+    audio_path: Path,
+    result_dir: Path,
+) -> Path:
+    """Execute a single SadTalker inference pass and return the generated MP4 path.
+
+    Args:
+        sadtalker_dir: Path to isolated SadTalker repo with .venv and checkpoints/.
+        src_img: Opaque source portrait image path.
+        audio_path: Driving audio clip path.
+        result_dir: Directory where SadTalker writes its raw output MP4.
+
+    Returns:
+        Path to the generated SadTalker MP4 inside result_dir.
+
+    Raises:
+        RuntimeError: If SadTalker inference fails or produces no MP4.
+    """
     venv_py = sadtalker_dir / ".venv" / "bin" / "python"
-    result_dir = out_mp4.parent / "sadtalker_raw"
     result_dir.mkdir(parents=True, exist_ok=True)
-    src_img = ensure_opaque_portrait(image_path, result_dir)
     cmd = [
         str(venv_py),
         str(sadtalker_dir / "inference.py"),
@@ -295,9 +305,164 @@ def render_sadtalker_avatar(
     mp4s = sorted(result_dir.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
     if not mp4s:
         raise RuntimeError("SadTalker finished but produced no .mp4 file")
+    return mp4s[0]
+
+
+def _split_audio_chunks(audio_path: Path, chunks_dir: Path, chunk_sec: float) -> list[Path]:
+    """Split a long audio file into fixed-duration WAV segments for SadTalker.
+
+    Args:
+        audio_path: Source narration audio file.
+        chunks_dir: Directory where chunk_NNN.wav files are written.
+        chunk_sec: Maximum segment duration in seconds.
+
+    Returns:
+        Sorted list of generated WAV chunk paths.
+
+    Raises:
+        RuntimeError: If ffmpeg segmentation fails or outputs no chunks.
+    """
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+    pattern = chunks_dir / "chunk_%03d.wav"
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(audio_path),
+        "-f",
+        "segment",
+        "-segment_time",
+        f"{chunk_sec:.2f}",
+        "-reset_timestamps",
+        "1",
+        "-c:a",
+        "pcm_s16le",
+        str(pattern),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg audio segmentation failed: {proc.stderr[-400:]}")
+    chunks = sorted(chunks_dir.glob("chunk_*.wav"))
+    if not chunks:
+        raise RuntimeError("FFmpeg audio segmentation produced no chunks")
+    return chunks
+
+
+def _transcode_h264(src_mp4: Path, out_mp4: Path) -> Path:
+    """Transcode a SadTalker MP4 (mp4v) to H.264/AAC for QuickTime and browser playback.
+
+    Args:
+        src_mp4: Raw SadTalker MP4 path.
+        out_mp4: Destination H.264 MP4 path.
+
+    Returns:
+        Path to transcoded MP4 file.
+
+    Raises:
+        RuntimeError: If ffmpeg transcoding fails.
+    """
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(mp4s[0], out_mp4)
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(src_mp4),
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-movflags",
+        "+faststart",
+        str(out_mp4),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg H.264 transcode failed: {proc.stderr[-400:]}")
     return out_mp4
+
+
+def _concat_mp4_clips(clips: list[Path], out_mp4: Path, work_dir: Path) -> Path:
+    """Concatenate ordered MP4 clips into a single seamless video file.
+
+    Args:
+        clips: Ordered list of SadTalker chunk MP4 paths.
+        out_mp4: Final concatenated MP4 destination path.
+        work_dir: Working directory for the FFmpeg concat list file.
+
+    Returns:
+        Path to concatenated MP4 file.
+
+    Raises:
+        RuntimeError: If ffmpeg concatenation fails.
+    """
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    list_file = work_dir / "concat_list.txt"
+    list_file.write_text(
+        "".join(f"file '{c.resolve().as_posix()}'\n" for c in clips),
+        encoding="utf-8",
+    )
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        str(list_file),
+        "-c:v",
+        "libx264",
+        "-c:a",
+        "aac",
+        str(out_mp4),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg SadTalker concat failed: {proc.stderr[-400:]}")
+    return out_mp4
+
+
+def render_sadtalker_avatar(
+    image_path: Path,
+    audio_path: Path,
+    out_mp4: Path,
+    sadtalker_dir: Path,
+) -> Path:
+    """Render Route A lip-synced talking-head video via isolated SadTalker installation.
+
+    Args:
+        image_path: Source portrait image.
+        audio_path: Narration audio track.
+        out_mp4: Destination MP4 path.
+        sadtalker_dir: Path to isolated SadTalker repo with .venv and checkpoints/.
+
+    Returns:
+        Path to generated SadTalker MP4.
+
+    Raises:
+        RuntimeError: If SadTalker is not ready or inference fails.
+    """
+    _assert_sadtalker_ready(sadtalker_dir)
+    result_dir = out_mp4.parent / "sadtalker_raw"
+    result_dir.mkdir(parents=True, exist_ok=True)
+    src_img = ensure_opaque_portrait(image_path, result_dir)
+    duration = _probe_duration(audio_path)
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+
+    # Refs: ISSUE-006 — chunk long audio (<=25s) to avoid Apple Silicon MPS OOM.
+    if duration <= SADTALKER_MAX_CHUNK_SEC:
+        clip = _run_sadtalker_single(sadtalker_dir, src_img, audio_path, result_dir)
+        return _transcode_h264(clip, out_mp4)
+
+    chunks = _split_audio_chunks(audio_path, result_dir / "audio_chunks", SADTALKER_MAX_CHUNK_SEC)
+    logger.info("Chunking %.1fs audio into %d SadTalker segments", duration, len(chunks))
+    clips = [
+        _run_sadtalker_single(sadtalker_dir, src_img, chunk, result_dir / f"chunk_{idx:03d}")
+        for idx, chunk in enumerate(chunks)
+    ]
+    return _concat_mp4_clips(clips, out_mp4, result_dir)
 
 
 def overlay_avatar_pip(
@@ -306,6 +471,7 @@ def overlay_avatar_pip(
     out_video: Path,
     position: str = "bottom-right",
     scale: float = 0.22,
+    switch_to_left_sec: float | None = None,
 ) -> Path:
     """Composite an avatar talking-head video as a corner PiP overlay onto main_video.
 
@@ -313,8 +479,10 @@ def overlay_avatar_pip(
         main_video: Base video with audio track.
         avatar_video: Talking-head avatar video.
         out_video: Output composited video path.
-        position: Corner placement ('bottom-right', 'bottom-left', 'top-right', 'top-left').
+        position: Corner placement ('bottom-right', 'bottom-left', 'top-right', 'top-left',
+            or 'stage-bottom-right').
         scale: Relative width ratio of avatar overlay vs main video width.
+        switch_to_left_sec: Optional timestamp (s) to move bottom-right PiP to bottom-left.
 
     Returns:
         Path to composited output video.
@@ -322,12 +490,16 @@ def overlay_avatar_pip(
     Raises:
         ProviderError: If ffmpeg fails during overlay compositing.
     """
-    coords = {
-        "bottom-right": "W-w-24:H-h-12",
-        "bottom-left": "24:H-h-12",
-        "top-right": "W-w-24:24",
-        "top-left": "24:24",
-    }.get(position, "W-w-24:H-h-12")
+    if switch_to_left_sec is not None and position == "bottom-right":
+        coords = f"if(lt(t\\,{switch_to_left_sec:.2f})\\,W-w-24\\,24):H-h-124"
+    else:
+        coords = {
+            "bottom-right": "W-w-24:H-h-124",
+            "stage-bottom-right": "W-w:H-h-135",
+            "bottom-left": "24:H-h-124",
+            "top-right": "W-w-24:24",
+            "top-left": "24:24",
+        }.get(position, "W-w-24:H-h-124")
     if _video_has_alpha(avatar_video):
         filter_complex = (
             f"[1:v][0:v]scale2ref=w=iw*{scale}:h=ow/mdar[pip][base];"
@@ -335,10 +507,11 @@ def overlay_avatar_pip(
             f"[base][pip_a]overlay={coords}:shortest=1[v]"
         )
     else:
+        circle_alpha = "if(lte(pow(X-W/2,2)+pow(Y-H/2,2),pow(min(W,H)/2-2,2)),255,0)"
         filter_complex = (
             f"[1:v][0:v]scale2ref=w=iw*{scale}:h=ow/mdar[pip][base];"
-            f"[pip]drawbox=x=0:y=0:w=iw:h=ih:color=white@0.85:t=4[pip_framed];"
-            f"[base][pip_framed]overlay={coords}:shortest=1[v]"
+            f"[pip]format=yuva420p,geq=lum='p(X,Y)':a='{circle_alpha}'[pip_circle];"
+            f"[base][pip_circle]overlay={coords}:shortest=1[v]"
         )
     cmd = [
         "ffmpeg",

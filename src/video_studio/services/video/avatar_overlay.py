@@ -101,9 +101,19 @@ def apply_avatar_to_job(
     else:
         render_lightweight_avatar(portrait, audio_path, avatar_clip)
 
-    scale = float(job.cfg.get("avatar", {}).get("scale", 0.22) or 0.22)
+    avatar_cfg = job.cfg.get("avatar", {})
+    scale = float(avatar_cfg.get("scale", 0.22) or 0.22)
+    switch_sec_raw = avatar_cfg.get("switch_to_left_sec")
+    switch_to_left_sec = float(switch_sec_raw) if switch_sec_raw not in (None, "") else None
     composited = out_v / "video_avatar.mp4"
-    overlay_avatar_pip(main_video, avatar_clip, composited, position=position, scale=scale)
+    overlay_avatar_pip(
+        main_video,
+        avatar_clip,
+        composited,
+        position=position,
+        scale=scale,
+        switch_to_left_sec=switch_to_left_sec,
+    )
     # Replace video.mp4 and re-burn subtitles if video_subtitled.mp4 exists
     composited.replace(main_video)
     srt_path = out_v / "subtitles_youtube.srt"

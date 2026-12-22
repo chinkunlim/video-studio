@@ -7,10 +7,15 @@ All notable changes to **video-studio** are documented here
 
 ### Added
 - feat(narrate,avatar): add inline multi-voice TTS, word-safe bilingual splits, and transparent frameless avatar overlay (by `@Antigravity`)
+- feat(release): add `output/<job>/releases/<vN>/` final deliverable publishing with hardlink and auto-demotion of previous releases across HTTP API, MCP (`confirm=True`), CLI (`video publish`), and Web UI Step 4 (`TASK-015`, by `@Antigravity`)
+
+### Changed
+- refactor(storage): align `DATA_DIR` to role-based directories (`input/<job>/`, `needs_review/<job>/`, `work/<job>/`, `state/<job>/job.toml`, `output/<job>/vN/`) per ADR-006 and stop copying `templates/` into `input/<job>/templates/` (`TASK-015`, by `@Antigravity`)
 
 ### Fixed
 - fix(avatar): auto-fill RGBA portraits and pass PyTorch/MPS env with --still to SadTalker (by `@Antigravity`)
 - fix(narrate,avatar): refresh takes after generation and burn SRT subtitles after avatar overlay (by `@Antigravity`)
+- fix(issues/services): fix issues/services logic (ADR-004, ADR-006, ISSUE-003, ISSUE-004, ISSUE-005, ISSUE-006, TASK-009, TASK-010, TASK-015, TASK-016) (by `@Antigravity`)
 
 ## [0.2.0] - 2026-11-22
 

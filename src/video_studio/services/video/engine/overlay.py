@@ -394,7 +394,7 @@ def subtitle(
         fnt = font(font_path, font_idx, fs)
         lines = _fit_lines(d, text, fnt, width - 200)
     lh = fs * 1.28
-    margin_b = 14 if bottom_reserved == 0 else int(s.get("margin_bottom", 40))
+    margin_b = int(s["margin_bottom"]) if "margin_bottom" in s else (14 if bottom_reserved == 0 else 40)
     y = height - bottom_reserved - margin_b - lh * len(lines)
     fill = hex_rgb(str(s.get("color", "#FFFFFF"))) + (255,)
     stroke_fill = hex_rgb(str(s.get("stroke_color", "#000000"))) + (255,)

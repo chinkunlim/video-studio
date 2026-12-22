@@ -429,6 +429,12 @@ class TestAvatarScriptBilingual(unittest.TestCase):
         captured: dict[str, object] = {}
 
         def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            if cmd[0] == "ffprobe":
+                return subprocess.CompletedProcess(cmd, 0, stdout="12.0\n", stderr="")
+            if cmd[0] == "ffmpeg":
+                Path(cmd[-1]).parent.mkdir(parents=True, exist_ok=True)
+                Path(cmd[-1]).write_bytes(b"h264_mp4")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
             captured["cmd"] = cmd
             captured["env"] = kwargs.get("env")
             res_idx = cmd.index("--result_dir") + 1
@@ -462,3 +468,71 @@ class TestAvatarScriptBilingual(unittest.TestCase):
         joined = " ".join(parts)
         self.assertIn("17th-century", joined)
         self.assertNotIn("17th-cen ", joined)
+
+        zh_mixed = "每位受試者花 90 分鐘填寫隨機排序問卷，並隨機穿插 BART，避免實驗者受問卷答案影響。"
+        zh_parts = _split_zh_clauses(zh_mixed, 3)
+        self.assertEqual(len(zh_parts), 3)
+        self.assertIn("BART", "".join(zh_parts))
+        self.assertTrue(any("BART" in p for p in zh_parts))
+
+    def test_attach_bilingual_respects_sentence_order_for_repeated_phrases(self) -> None:
+        """Verify repeated phrases match the current line, not an earlier line."""
+        bmap = {
+            "They tested impulsivity and sensation seeking.": "他們測試衝動性與感官追求。",
+            "Adjusted BART correlated with impulsivity and sensation seeking.": (
+                "校正 BART 與衝動性及感官追求相關。"
+            ),
+        }
+        cues = [
+            (0.0, 2.0, "They tested impulsivity"),
+            (2.0, 4.0, "and sensation seeking"),
+            (5.0, 7.0, "Adjusted BART correlated with impulsivity"),
+            (7.0, 9.0, "and sensation seeking"),
+        ]
+        out = subtitles.attach_bilingual(cues, bmap)
+        self.assertIn("性與感官追求", out[1][2])
+        self.assertIn("性及感官追求相關", out[3][2])
+
+    def test_sadtalker_chunks_long_audio_to_avoid_mps_oom(self) -> None:
+        """Verify SadTalker splits >30s audio into chunks and concatenates clips (Refs: ISSUE-006)."""
+        img = self.data_dir / "portrait.png"
+        Image.new("RGB", (64, 64), (20, 30, 40)).save(img)
+        sad_dir = self.data_dir / "fake_sadtalker_chunk"
+        (sad_dir / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
+        (sad_dir / ".venv" / "bin" / "python").write_text("", encoding="utf-8")
+        (sad_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
+        (sad_dir / "checkpoints" / "SadTalker_V0.0.2_512.safetensors").write_bytes(b"ckpt")
+
+        audio = self.data_dir / "long_audio.wav"
+        audio.write_bytes(b"RIFF")
+        out_mp4 = self.data_dir / "long_sad_out.mp4"
+        sadtalker_calls: list[list[str]] = []
+        ffmpeg_calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            if cmd[0] == "ffprobe":
+                return subprocess.CompletedProcess(cmd, 0, stdout="70.0\n", stderr="")
+            if cmd[0] == "ffmpeg":
+                ffmpeg_calls.append(cmd)
+                if "-f" in cmd and "segment" in cmd:
+                    pattern = Path(cmd[-1])
+                    pattern.parent.mkdir(parents=True, exist_ok=True)
+                    for idx in range(3):
+                        (pattern.parent / f"chunk_{idx:03d}.wav").write_bytes(b"WAV")
+                else:
+                    Path(cmd[-1]).parent.mkdir(parents=True, exist_ok=True)
+                    Path(cmd[-1]).write_bytes(b"MERGED_MP4")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            sadtalker_calls.append(cmd)
+            res_dir = Path(cmd[cmd.index("--result_dir") + 1])
+            res_dir.mkdir(parents=True, exist_ok=True)
+            (res_dir / "result.mp4").write_bytes(b"CHUNK_MP4")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with patch("video_studio.services.video.engine.avatar_engine.subprocess.run", side_effect=fake_run):
+            res_path = render_sadtalker_avatar(img, audio, out_mp4, sad_dir)
+
+        self.assertTrue(res_path.is_file())
+        self.assertEqual(len(sadtalker_calls), 3)
+        self.assertEqual(len(ffmpeg_calls), 2)
+        self.assertEqual(out_mp4.read_bytes(), b"MERGED_MP4")

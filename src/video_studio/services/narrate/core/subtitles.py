@@ -319,8 +319,24 @@ def _split_zh_clauses(sec: str, n: int) -> list[str]:
     return [c or sec for c in out]
 
 
+def _is_inside_ascii_token(text: str, idx: int) -> bool:
+    """Return True if splitting at idx would cut an ASCII alphanumeric word/number.
+
+    Args:
+        text: Input string.
+        idx: Candidate split index.
+
+    Returns:
+        True when characters immediately before and at idx are ASCII alphanumeric.
+    """
+    if idx <= 0 or idx >= len(text):
+        return False
+    left, right = text[idx - 1], text[idx]
+    return left.isascii() and left.isalnum() and right.isascii() and right.isalnum()
+
+
 def _snap_split_pos(sec: str, pos: int, target: int, is_spaced: bool) -> int:
-    """Snap a proportional split index to nearby punctuation or whitespace.
+    """Snap a proportional split index to nearby punctuation or whitespace without cutting ASCII tokens.
 
     Args:
         sec: Full text string.
@@ -332,11 +348,16 @@ def _snap_split_pos(sec: str, pos: int, target: int, is_spaced: bool) -> int:
         Adjusted split index.
     """
     total = len(sec)
-    max_off = 18 if is_spaced else 4
-    break_chars = " " if is_spaced else "，；、：— "
+    has_cjk = any("\u4e00" <= c <= "\u9fff" for c in sec)
+    max_off = 8 if has_cjk else (18 if is_spaced else 4)
+    break_chars = "，；、：— " if has_cjk else (" " if is_spaced else "，；、：— ")
     for step in range(max_off + 1):
         for cand in (target - step, target + step):
-            if pos < cand < total and sec[cand - 1] in break_chars:
+            if pos < cand < total and sec[cand - 1] in break_chars and not _is_inside_ascii_token(sec, cand):
+                return cand
+    for step in range(total):
+        for cand in (target - step, target + step):
+            if pos < cand < total and not _is_inside_ascii_token(sec, cand):
                 return cand
     return target
 
@@ -356,12 +377,21 @@ def attach_bilingual(
     """
     if not bilingual_map:
         return cues
+    keys = list(bilingual_map.keys())
+    cur_idx = 0
     matched: list[tuple[float, float, str, str, str]] = []
     for s, e, text in cues:
         clean = text.strip()
-        key = (
-            clean if clean in bilingual_map else next((k for k in bilingual_map if clean and clean in k), "")
-        )
+        key = ""
+        if clean:
+            for idx in range(cur_idx, len(keys)):
+                k = keys[idx]
+                if clean == k or clean in k:
+                    key = k
+                    cur_idx = idx
+                    break
+            if not key and clean in bilingual_map:
+                key = clean
         sec = bilingual_map.get(key, "") if key else ""
         matched.append((s, e, text, key, sec))
 

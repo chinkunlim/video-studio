@@ -254,7 +254,8 @@ def burn_subtitles(
     crf = str(options.cfg.get("output", {}).get("crf", "18"))
     w, h = size
     # Reserve a dedicated 96px bottom subtitle bar when the video has no pre-reserved band.
-    if options.bottom_reserved == 0 and h >= 480:
+    has_band = bool(options.cfg.get("subtitles", {}).get("has_subtitle_band", False))
+    if options.bottom_reserved == 0 and h >= 480 and not has_band:
         bar_h = 96
         vf = (
             f"[0:v]scale={w}:{h - bar_h}:force_original_aspect_ratio=decrease,"
