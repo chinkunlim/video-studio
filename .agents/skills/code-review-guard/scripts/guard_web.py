@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 WRITE_VERBS = ("create", "delete", "update", "set", "remove", "write", "apply", "push")
 MIGRATION_DIRS = ("alembic/versions/", "migrations/versions/")
 SESSION_NAMES = {"session", "db", "db_session", "dbsession"}
+TRANSACTION_BOUNDARIES = {"session_scope", "commit", "rollback"}
 OUTSIDE_CALLS = {"requests", "httpx", "aiohttp", "urllib", "subprocess"}  # module names that reach outside the process
 ROUTE_VERBS = {"get", "post", "put", "patch", "delete", "api_route", "route"}
 FILE_CALLS = {"FileResponse", "send_file", "open"}  # StreamingResponse also streams non-file data (SSE)
@@ -116,8 +117,8 @@ def transaction_issues(tree: ast.Module) -> list[tuple[str, int, str]]:
     """
     found: dict[tuple[int, str], tuple[str, int, str]] = {}
     for func in ast.walk(tree):  # outer functions come first, so an inner function overwrites the same line
-        if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)) or func.name == "session_scope":
-            continue
+        if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)) or func.name in TRANSACTION_BOUNDARIES:
+            continue  # the boundary itself: session_scope(), or a unit of work's own commit()/rollback() (ISSUE-046)
         scoped = {t.id for n in ast.walk(func) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
                   and _dotted(n.value.func).endswith("request_session") for t in n.targets if isinstance(t, ast.Name)}
         for node in ast.walk(func):

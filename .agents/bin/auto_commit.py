@@ -439,6 +439,8 @@ def stage_scan_commit(plan: CommitPlan, to_stage: list[str], snapshot: FileSnaps
     """
     staged = sorted(set(to_stage))
     existing = [p for p in staged if (ROOT / p).exists()]
+    ignored = set(git_lines("check-ignore", "--", *existing)) if existing else set()  # e.g. a git-ignored handoff board (ISSUE-047)
+    existing = [p for p in existing if p not in ignored]
     missing = [p for p in staged if not (ROOT / p).exists()]
     add = (
         subprocess.run(["git", "add", "-A", "--", *existing], cwd=ROOT, text=True, capture_output=True)
