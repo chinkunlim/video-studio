@@ -1,7 +1,7 @@
 {
-  "framework_version": "3.20.0",
-  "template_commit": "6373083",
-  "installed_at": "2026-12-23T05:04:39Z",
+  "framework_version": "3.20.1",
+  "template_commit": "6c0b8a7",
+  "installed_at": "2026-12-23T05:37:46Z",
   "skills": [
     "adr-issue-tracker",
     "api-adapter-scaffold",
@@ -13,7 +13,7 @@
   ],
   "files": {
     ".agents/bin/agent_task.py": "d2b03d20324d17cdbcc1d9791af1b4c87fbbbdb3beac24e9e5186a99291e88e2",
-    ".agents/bin/agentctl.py": "1632efe75cc77334b8fb253611db92bb5558ee5254b71144695df56108271418",
+    ".agents/bin/agentctl.py": "5ce511aff95c2b5475d9d201cbeb6e19f45c2c3b37ef51915aa85ff956f47d6e",
     ".agents/bin/audit_project_integrity.py": "7769f33cf30ccc91d7906023fc833e687e0d2426f77bf253940199ce36d3bd43",
     ".agents/bin/audit_trail.py": "1e04bb4e2023ba7a0545b31a65617f741ef094b185dc0dd9b5279c309e765ebe",
     ".agents/bin/auto_commit.py": "d28cc84e9260f64ae8ae779e3e9d5344535434826c1bbd2a0481f7ba6f24f5b6",
@@ -76,7 +76,7 @@
     ".agents/lib/optional_tests.py": "d09e6a7fa3dc04cdd2f35bff23412975e7e6e7aa4bff24957781af1f61bfcb91",
     ".agents/lib/path_rules.py": "2594989e8e6656710ce139ab4cef6c52f161298506359124a91cfa546db2e2f3",
     ".agents/lib/peers.py": "eac1b69442ad02bbb4edf7f79796384027e0978f41673781fd1b5d501333c98c",
-    ".agents/lib/project_config.py": "103cdd32ffef675a96662174d7c2fbe4d0f768dc0358babc4717685d8672c26e",
+    ".agents/lib/project_config.py": "9205292ce10e0d2bceeaf1a544f65796a8fa0cc443936233143e4a2410f6205a",
     ".agents/lib/record_gate.py": "b855d83ca323dbef5bac639865b885b4886800f889577e528fb135105083dbbe",
     ".agents/lib/records_audit.py": "afcb7952d5423af553e8792a0d7cd3a0d37ac1e95c8e482ac0f09039516a324b",
     ".agents/lib/records_io.py": "8b28d5a086c382b7c57abf96196de90179599228a7ed5694d21821a8d9bd448c",

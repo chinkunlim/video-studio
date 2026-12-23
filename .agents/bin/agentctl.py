@@ -288,15 +288,26 @@ def roadmap_summary() -> str:
     return f"ROADMAP：進行中 {', '.join(doing) or '-'}；待你測試 {', '.join(testing) or '-'}；待辦 {todo} 項"
 
 
-def graph_staleness() -> str:
-    """Warn when the graphify graph is older than the last commit (RULE-COLLAB-014).
+def graph_staleness(root: Path = ROOT) -> str:
+    """Warn when the graphify graph is older than the last commit that changed code (RULE-COLLAB-014).
+
+    `graphify update` only re-parses code and leaves graph.json alone when no code changed, so a
+    commit that only touches Markdown or docs/ must not make the graph look stale (ISSUE-049).
+
+    Args:
+        root: Project root.
 
     Returns:
         A hint line, or "" when the graph is fresh or not built.
     """
-    graph = ROOT / "graphify-out" / "graph.json"
+    graph = root / "graphify-out" / "graph.json"
     if not graph.is_file():
         return ""
+    code = [".", ":(exclude)*.md", ":(exclude)docs/**"]
+    last = subprocess.run(["git", "log", "-1", "--format=%ct", "--", *code], cwd=root, capture_output=True, text=True).stdout.strip()
+    if last.isdigit() and graph.stat().st_mtime < int(last):
+        return "⚠️ graphify 圖譜比最新的 commit 舊：先執行 `graphify update .`（只重新解析程式，不花 token）再用它查程式"
+    return ""
     last = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     if last.isdigit() and graph.stat().st_mtime < int(last):
         return "⚠️ graphify 圖譜比最新的 commit 舊：先執行 `graphify update .`（只重新解析程式，不花 token）再用它查程式"
