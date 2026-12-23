@@ -6,13 +6,13 @@
 
 - **RULE-WEB-001**：新專案的 HTTP 伺服器一律用 FastAPI（`--with api`）；`[project_rules] forbidden_imports` 預設禁止 `flask`，只有維護模式的舊專案可保留。[檢查：review_guard:project_rule]
 - **RULE-WEB-002**：路由放 `src/<pkg>/entrypoints/http/`，由 `create_app(config, ...)` 工廠組合 `APIRouter`；禁止在模組頂層建立 `app = FastAPI()`。[檢查：review_guard:webapp]
-- **RULE-WEB-003**：請求先由 pydantic 模型（`entrypoints/schemas.py`）驗證，轉成 domain 物件才交給 services；services 不碰 request／response。[人工]
+- **RULE-WEB-003**：請求先由 pydantic 模型（`entrypoints/schemas.py`）驗證，轉成 domain 物件才交給 services；services 不碰 request／response。[檢查：review_guard:web_in_services]
 - **RULE-WEB-004**：路由只做「驗證 → 呼叫 service → 轉成輸出」；超過 5 條路由時依領域拆成 `entrypoints/http/<domain>.py`。[人工]
 - **RULE-WEB-005**：設定與資料庫 session factory 經 `create_app(...)` 參數或 `Depends` 注入；測試用 `TestClient(create_app(test_config, ...))`，不啟動真的伺服器。[人工]
 - **RULE-WEB-006**：services 丟 `domain/errors.py` 的錯誤類型（`InvalidInput`、`NotFound`、`Conflict`…），HTTP 層統一轉成狀態碼與 `{"detail", "code", "hint"}`；500 只回一般訊息，不把例外訊息或堆疊回給使用者或 AI 模型。[人工]
 - **RULE-WEB-007**：`HTTP_HOST` 預設 `127.0.0.1`；啟動前用 `port_is_free` 檢查埠號（`SO_REUSEADDR`，被占用時用 `lsof` 顯示程式並指向 `PORTS.md`）；掛 `HostValidationMiddleware` 與依設定載入的 `CORSMiddleware`。[檢查：scan:iron_laws]
 - **RULE-WEB-008**：Host 只接受 127.0.0.1／localhost（加上 `HTTP_ALLOWED_HOSTS`）；修改資料的請求只接受本專案與 `HTTP_ALLOWED_ORIGINS`（預設 Open WebUI `http://127.0.0.1:8080`）。[人工]
-- **RULE-WEB-009**：靜態檔放 `src/<pkg>/entrypoints/static/`，用 `NoCacheStaticFiles`（`Cache-Control: no-cache`）避免瀏覽器用到舊的 JS／CSS。[人工]
+- **RULE-WEB-009**：靜態檔放 `src/<pkg>/entrypoints/static/`，用 `NoCacheStaticFiles`（`Cache-Control: no-cache`）避免瀏覽器用到舊的 JS／CSS。[檢查：review_guard:static_cache]
 - **RULE-WEB-010**：下載與檔案輸出路由一律用 `safe_resolve_under(root, rel)`（`Path.resolve()` + `is_relative_to()`）阻擋 `../` 路徑穿越。[檢查：review_guard:path_traversal]
 - **RULE-WEB-011**：有資料庫的 Web App 用 Request-Scoped Session（`ContextVar` 中介層或 `Depends`），請求結束就歸還連線；背景工作、CLI 與 MCP stdio 用各自的 `session_scope(factory)`。[人工]
 

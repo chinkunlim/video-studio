@@ -26,6 +26,7 @@ ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AG
 sys.path.insert(0, str(FW / "lib"))
 sys.path.insert(0, str(FW / "bin"))
 
+from messages import t  # noqa: E402
 import rule_registry  # noqa: E402
 from project_config import load_config  # noqa: E402
 
@@ -330,18 +331,18 @@ def print_context(report: dict) -> None:
         report: Output of `context_report()`.
     """
     lim = report["limits"]
-    print(f"AGENTS.md：{report['agents_md_chars']} 字（上限 {lim.get('agents_md_max_chars')}）")
-    print(f"skill 描述：{report['skill_description_chars']} 字；每次常駐合計 {report['always_loaded_chars']} 字（上限 {lim.get('always_loaded_max_chars')}）")
+    print(t('context.agents_md', ROOT, agents_md_chars=report['agents_md_chars'], agents_md_max_chars=lim.get('agents_md_max_chars')))
+    print(t('context.skills', ROOT, skill_description_chars=report['skill_description_chars'], always_loaded_chars=report['always_loaded_chars'], always_loaded_max_chars=lim.get('always_loaded_max_chars')))
     if report.get("mcp_chars") is not None:
-        print(f"MCP 工具描述＋參數：{report['mcp_chars']} 字（上限 {lim.get('mcp_max_chars', 8000)}；agent 連上這個 MCP 時載入）")
+        print(t('context.mcp', ROOT, mcp_chars=report['mcp_chars'], mcp_max_chars=lim.get('mcp_max_chars', 8000)))
     elif lim.get("mcp_measure"):
-        print("MCP：量測失敗（[context] mcp_measure 的指令沒有印出數字）")
+        print(t('context.mcp_failed', ROOT))
     print(f"這台電腦的全域 skill：{report.get('global_skill_count', 0)} 個、描述 {report.get('global_skill_chars', 0)} 字"
           "（每台電腦不同，不算進預算；`agentctl doctor --agents` 看重複與同名）")
-    print(f"交接看板＋最近一次交接：{report['board_lines']} 行（上限 {lim.get('board_max_lines')}）")
+    print(t('context.board', ROOT, board_lines=report['board_lines'], board_max_lines=lim.get('board_max_lines')))
     for hit in report["volatile"]:
-        print(f"❌ 會變動的內容：{hit}")
-    print(f"規範模組（需要時才讀）：{len(report['modules'])} 份，共 {sum(report['modules'].values())} 字")
+        print(t('context.volatile', ROOT, hit=hit))
+    print(t('context.modules', ROOT, modules_count=len(report['modules']), modules_chars=sum(report['modules'].values())))
     print("✅ 在預算內" if report["within_limits"] else "❌ 超過預算")
 
 
@@ -356,7 +357,7 @@ def print_help(words: str) -> None:
     for said, command in rows or INTENTS + extra:
         print(f"「{said}」 → {command}")
     if not words:
-        print(f"\n子指令一覽：{A} --help")
+        print(t('docs.subcommands', ROOT, command=A))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -404,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
         report = context_report(ROOT)
         print(json.dumps(report, ensure_ascii=False, indent=2)) if opts.json else print_context(report)
         return 0 if report["within_limits"] else 1
-    print("用法：agentctl docs show|lint|check|stats、agentctl context report、agentctl help [說法]", file=sys.stderr)
+    print(t('docs.usage', ROOT), file=sys.stderr)
     return 2
 
 

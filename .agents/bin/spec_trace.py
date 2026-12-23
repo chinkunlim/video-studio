@@ -36,6 +36,7 @@ FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the 
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
 
+from messages import t  # noqa: E402
 from project_config import load_config  # noqa: E402
 import scale as sc  # noqa: E402
 
@@ -190,18 +191,18 @@ def report_failing(root: Path) -> int:
 
     command = str(load_config(root).get("commands", {}).get("test", "")).strip()
     if not command:
-        print("ℹ️ 沒有設定 [commands] test")
+        print(t('spec_trace.no_test_command', ROOT))
         return 0
     res = subprocess.run(command, cwd=root, shell=True, capture_output=True, text=True, check=False)
     output = res.stdout + res.stderr
     if res.returncode == 0:
-        print("✅ 測試全部通過，沒有未通過的驗收場景")
+        print(t('spec_trace.all_pass', ROOT))
         return 0
     scenarios = failing_scenarios(root, output)
     for (spec, sid), tests in sorted(scenarios.items()):
-        print(f"❌ {spec} {sid}：{', '.join(tests)}　→ 讀這一段：python3 scripts/agentctl.py docs show {spec} {sid}")
+        print(t('spec_trace.failing', ROOT, spec=spec, sid=sid, detail=', '.join(tests), doc_spec=spec, doc_scenario=sid))
     if not scenarios:
-        print("❌ 有測試失敗，但它們沒有 @spec 標註（不是驗收場景）")
+        print(t('spec_trace.untagged_failures', ROOT))
     blocks = re.split(r"^=+$", output, flags=re.M)
     print("\n--- 失敗測試的輸出 ---\n" + "\n".join(b.strip() for b in blocks if re.search(r"^(FAIL|ERROR):|Traceback", b, re.M))[:4000])
     return 1
@@ -241,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
                   f"或在規格該場景加 [Superseded by ADR-NNN]")
         else:
             why = "基準前的規格" if r["grandfathered"] and r["required"] else ("feature 級只提醒" if r["required"] else "尚未 Implemented")
-            print(f"ℹ️ {head}（{why}）；缺：{', '.join(r['missing'][:12])}{' …' if len(r['missing']) > 12 else ''}")
+            print(t('spec_trace.missing', ROOT, head=head, why=why, missing=', '.join(r['missing'][:12]), more=' …' if len(r['missing']) > 12 else ''))
     logger.info("spec trace errors=%d", errors)
     return 1 if errors else 0
 

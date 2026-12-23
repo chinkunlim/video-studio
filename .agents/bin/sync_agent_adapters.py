@@ -35,6 +35,7 @@ FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the 
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
 
+from messages import t  # noqa: E402
 import path_rules as path_rules_lib  # noqa: E402
 from project_config import layer_names_top_down, load_config  # noqa: E402
 
@@ -237,7 +238,7 @@ def write_claude_mcp(root: Path) -> list[str]:
     extra = sorted(set(current) - set(merged))
     for name in extra:
         merged[name] = current[name]
-        print(f"ℹ️ .mcp.json 的 MCP 伺服器 `{name}` 不在 .agents/mcp_config.json：請加進去，兩個工具才會一致")
+        print(t('sync.mcp_missing', ROOT, name=name))
     if merged == current:
         return []
     target.write_text(json.dumps({"mcpServers": merged}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -370,7 +371,7 @@ def write_session_hook(root: Path) -> list[str]:
         return []
     # Keep the user's own hooks and exactly one of ours
     if len(ours) > 1:  # SPEC-004 R2.3: say what was cleaned
-        print(f"🧹 清掉 {len(ours) - 1} 份重複的 SessionStart hook（保留一份框架的與你自己加的 hook）")
+        print(t('sync.duplicate_hooks', ROOT, count=len(ours) - 1))
     hooks["SessionStart"] = [s for s in starts if s not in ours] + [ours[0] if ours else
                              {"matcher": "startup", "hooks": [{"type": "command", "command": BRIEF_COMMAND}]}]
     _add_autosave_hooks(hooks)
@@ -435,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--yes", action="store_true", help="確認刪除（搭配 --prune）")
     args = parser.parse_args(argv)
     items = sync_adapters(ROOT)
-    print(f"✅ 已同步 Agent 入口檔與 skills 連結：{', '.join(items)}")
+    print(t('sync.done', ROOT, items=', '.join(items)))
     if args.prune:
         apply = args.yes and not args.dry_run
         found = prune_retired(ROOT, apply)

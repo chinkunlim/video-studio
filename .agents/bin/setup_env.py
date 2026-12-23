@@ -36,6 +36,8 @@ FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the 
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
 
+from messages import t  # noqa: E402
+
 # Import name -> PyPI name hints shown in `--check` output (never installed automatically; use `uv add`)
 IMPORT_HINTS = {
     "bs4": "beautifulsoup4", "cv2": "opencv-python", "dotenv": "python-dotenv", "fitz": "PyMuPDF",
@@ -69,8 +71,8 @@ def install_python() -> int:
         return 0
     uv = shutil.which("uv")
     if not uv:
-        print("❌ 找不到 uv。請安裝（只裝在使用者目錄，不影響系統 Python）：")
-        print("   macOS:  brew install uv    或  curl -LsSf https://astral.sh/uv/install.sh | sh")
+        print(t('setup.no_uv', ROOT))
+        print(t('setup.uv_install', ROOT))
         print("   Windows: powershell -c \"irm https://astral.sh/uv/install.ps1 | iex\"")
         return 1
     return run([uv, "sync", "--locked"] if (ROOT / "uv.lock").exists() else [uv, "sync"])
@@ -115,7 +117,7 @@ def install_node() -> int:
         print(f"[{folder.relative_to(ROOT).as_posix() or '.'}]")
         cmd = node_install_command(folder)
         if cmd is None:
-            print("⚠️ 找不到 pnpm：請先 `nvm install` 並執行 `corepack enable`（不要用 npm -g 或 pnpm setup）。")
+            print(t('setup.no_pnpm', ROOT))
             codes.append(1)
             continue
         codes.append(subprocess.run(cmd, cwd=folder, check=False).returncode)
@@ -227,11 +229,11 @@ def check_dependencies() -> int:
         and IMPORT_HINTS.get(mod, "").lower().replace("_", "-") not in declared
     }
     if not missing:
-        print("✅ 所有第三方 import 都已宣告在 pyproject.toml / requirements.txt。")
+        print(t('setup.all_declared', ROOT))
         return 0
-    print("⚠️ 以下 import 尚未宣告為依賴（確認套件名稱後執行 `uv add <套件>`，不要用 pip）：")
+    print(t('setup.undeclared', ROOT))
     for mod, where in sorted(missing.items()):
-        print(f"   - {mod:<16} (於 {where})  建議套件：{IMPORT_HINTS.get(mod, mod)}")
+        print(t('setup.undeclared_item', ROOT, mod=mod, where=where, package=IMPORT_HINTS.get(mod, mod)))
     return 1
 
 

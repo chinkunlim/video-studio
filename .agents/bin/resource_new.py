@@ -31,6 +31,7 @@ FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the 
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
 
+from messages import t  # noqa: E402
 from project_config import load_config  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -685,7 +686,7 @@ def tidy(paths: list[Path]) -> None:
         res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
         if res.returncode != 0:
             logger.warning("ruff step failed: %s", res.stderr.strip()[:300])
-            print("ℹ️ 沒能自動整理 import 與格式：執行 uv run ruff check --fix . 與 uv run ruff format .")
+            print(t('resource.format_hint', ROOT))
             return
 
 
@@ -706,17 +707,17 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config(ROOT)
     project = config.get("project", {})
     if project.get("stack") != "python" or "api" not in project.get("addons", []):
-        print("❌ 只支援 --with api 的 Python 專案")
+        print(t('resource.api_only', ROOT))
         return 2
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,30}", args.name):
-        print("❌ 名稱要小寫英文開頭，只含小寫英文、數字與底線")
+        print(t('resource.bad_name', ROOT))
         return 2
     roots = config.get("architecture", {}).get("source_roots", ["src"])
     pkg = Path(roots[0]).name
     files = plan(ROOT, pkg, args.name)
     existing = [p for p in files if p.exists()]
     if existing:
-        print(f"❌ 已經存在：{', '.join(str(p.relative_to(ROOT)) for p in existing)}")
+        print(t('resource.exists', ROOT, paths=', '.join(str(p.relative_to(ROOT)) for p in existing)))
         return 1
     for path in files:
         print(f"{'（預覽）' if args.dry_run else '✅'} {path.relative_to(ROOT)}")
@@ -729,7 +730,7 @@ def main(argv: list[str] | None = None) -> int:
     register(ROOT, pkg, args.name)
     tidy([p for p in files if p.suffix == ".py"])
     logger.info("resource %s generated", args.name)
-    print(f"✅ 已登記到 entrypoints/resources.py；下一步：在 services/{args.name}.py 寫業務規則，執行 agentctl check --tests")
+    print(t('resource.registered', ROOT, name=args.name))
     return 0
 
 

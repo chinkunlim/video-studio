@@ -47,6 +47,7 @@ FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the 
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
 
+from messages import t  # noqa: E402
 import changelog_fragments as fragments  # noqa: E402
 import dod  # noqa: E402
 import release_tools  # noqa: E402
@@ -109,7 +110,7 @@ def heartbeat(what: str) -> Iterator[None]:
     def beat() -> None:
         """Print one line per interval until the step ends."""
         while not done.wait(interval):
-            print(f"⏳ {what}仍在執行（已 {int((time.monotonic() - started) // 60)} 分 {int((time.monotonic() - started) % 60)} 秒）", flush=True)
+            print(t('finish.still_running', ROOT, what=what, minutes=int((time.monotonic() - started) // 60), seconds=int((time.monotonic() - started) % 60)), flush=True)
 
     thread = threading.Thread(target=beat, daemon=True)
     thread.start()
@@ -307,7 +308,7 @@ def record_item() -> tuple[bool, str]:
     for line in missing:
         print(f"  ❌ {line}")
     if missing:
-        print("  💡 補一份 ISSUE／ADR，內文寫上那個 commit 的短 SHA（例：`修正 commit：a1b2c3d`）就算補記")
+        print(t('finish.record_hint', ROOT))
     return not missing, "修正都有 ISSUE、決策都有 ADR" + (f"：缺 {len(missing)} 個 commit" if missing else "")
 
 
@@ -408,22 +409,22 @@ def print_report(results: list[tuple[bool, str]], report: dict, vuln_unknown: st
         manual.insert(0, f"依賴漏洞掃描：{vuln_unknown}")
     dod_rows = [(ok, f"{category}：{text}") for ok, category, text in report["results"]]
     if verbose:
-        print("\n🧾 專案完成驗收")
+        print(t('finish.acceptance', ROOT))
         for passed, desc in results:
             print(f"  {'✅' if passed else '❌'} {desc}")
         carried = f"；進行中的任務維持建立時的級別：{', '.join(report['carried'])}" if report["carried"] else ""
-        print(f"\n📐 完成定義（{report['scale']} 級{carried}）")
+        print(t('finish.definition_of_done', ROOT, scale=report['scale'], carried=carried))
         for ok, desc in dod_rows:
             print(f"  {'✅' if ok else '❌'} {desc}")
         for item in manual:
-            print(f"  ☐ {item}（請使用者確認）")
+            print(t('finish.manual_item', ROOT, item=item))
         return
     rows = results + dod_rows
-    print(f"\n🧾 專案完成驗收（{report['scale']} 級）")
+    print(t('finish.acceptance_scale', ROOT, scale=report['scale']))
     for passed, desc in rows:
         if not passed:
             print(f"  ❌ {desc}")
-    print(f"✅ {sum(1 for ok, _ in rows if ok)} 項通過；☐ {len(manual)} 項請你確認（--verbose 列出全部）")
+    print(t('finish.acceptance_summary', ROOT, passed=sum(1 for ok, _ in rows if ok), manual_count=len(manual)))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -468,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.tag:  # preflight checks the records as a release would (SPEC-012 R5)
             results.append(record_item())
         args.tag = False
-        print("🛫 preflight：只跑快速檢查，未執行測試、不發版")
+        print(t('finish.preflight', ROOT))
     else:
         results.insert(1, tests_after_quick_checks(config, quick_ok, clean=args.tag, use_cache=not args.no_cache))
     if args.json:  # SPEC-004 R3.2
@@ -488,7 +489,7 @@ def main(argv: list[str] | None = None) -> int:
         except release_tools.ReleaseError as exc:
             print(f"❌ {exc}")
             return 1
-        print(f"🏷️ 已發布並建立本機 tag {tag}（未推送）。推送：`python3 scripts/agentctl.py release push --yes`（需使用者同意）")
+        print(t('finish.tagged', ROOT, tag=tag))
     print("🎉 專案可以交付 / 封存。" if ok else "⏳ 尚未完成，請依 ❌ 項目處理。")
     return 0 if ok else 1
 

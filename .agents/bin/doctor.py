@@ -37,6 +37,7 @@ FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the 
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
 
+from messages import t  # noqa: E402
 from project_config import load_config, venv_moved  # noqa: E402
 
 HOOKS_DIR = ".agents/hooks"
@@ -486,22 +487,22 @@ def print_agent_report(as_json: bool) -> int:
     if as_json:
         print(json.dumps(report, ensure_ascii=False, default=str))
         return 0
-    print(f"🤖 Agent 環境 — {ROOT.name}")
+    print(t('doctor.agent_env', ROOT, name=ROOT.name))
     print(f"  每次對話常駐：約 {report['always_loaded_chars']} 字（AGENTS.md {report['agents_md_chars']}＋專案 skill "
           f"{report['project_skill_chars']}＋全域 skill {report['global_skill_chars']}，全域 {report['global_skill_count']} 個）")
     print(f"  MCP server：{len(report['mcp_servers'])} 個" + (f"（{', '.join(report['mcp_servers'])}）" if report["mcp_servers"] else ""))
     for line in report["duplicate_hooks"]:
         print(f"  ⚠️ {line}")
     for link in report["broken_links"]:
-        print(f"  ⚠️ 失效的全域 skill 連結：{link}")
+        print(t('doctor.broken_link', ROOT, link=link))
     for skill in report["same_name_skills"]:
-        print(f"  ⚠️ 全域 skill 和專案同名但內容不同：~/{skill['dir']}/{skill['name']}")
+        print(t('doctor.skill_clash', ROOT, dir=skill['dir'], name=skill['name']))
     if report["linked_skills"]:
-        print(f"  ℹ️ 全域連結到本專案的 skill（同一份，不重複）：{', '.join(report['linked_skills'])}")
+        print(t('doctor.linked_skills', ROOT, linked_skills=', '.join(report['linked_skills'])))
     for fix in report["fixes"]:
         print(f"  👉 {fix}")
     if not report["duplicate_hooks"] and not report["same_name_skills"]:
-        print("  ✅ 沒有重複的 hook 或同名 skill")
+        print(t('doctor.no_duplicates', ROOT))
     return 0
 
 
@@ -528,7 +529,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {icons[status]} {message}")
     failed = any(s == "FAIL" for s, _ in results)
     if failed and not args.fix:
-        print("\n👉 執行 `python3 scripts/agentctl.py doctor --fix` 自動修復。")
+        print(t('doctor.fix_hint', ROOT))
     return 1 if failed else 0
 
 

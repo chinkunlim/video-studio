@@ -71,6 +71,10 @@ CHECKS: dict[str, tuple[str, str]] = {
     "review_guard:mcp_stdout": ("RULE-WEB-024", "stdio MCP 不寫 stdout；改用 logger（stderr 與 DATA_DIR/logs/）"),
     "review_guard:lock_network": ("RULE-CODE-030", "先在鎖外完成網路呼叫，鎖只包住本地的讀改寫，並在 finally 釋放"),
     "review_guard:orm_import": ("RULE-WEB-030", "經過 adapters/db 的 repository 取得 domain 物件，不直接 import ORM 模型"),
+    "review_guard:web_in_services": ("RULE-WEB-003", "request／response 留在 entrypoints，用 pydantic 驗證後轉成 domain 物件再交給 services"),
+    "review_guard:static_cache": ("RULE-WEB-009", "改用 NoCacheStaticFiles（Cache-Control: no-cache）提供靜態檔"),
+    "review_guard:frozen": ("RULE-CODE-026", "domain 的 dataclass 加 frozen=True；要改值就產生新物件（dataclasses.replace）"),
+    "review_guard:elif_chain": ("RULE-CODE-021", "把分派改成註冊表（dict：值 → 函式）或介面擴充，新增選項不必改主流程"),
     "check:typecheck": ("RULE-CODE-002", "補上參數與回傳值的型別註記，執行 [commands] typecheck（mypy --strict）"),
     "ruff:except": ("RULE-CODE-032", "捕捉具體的例外，記 WARNING／ERROR 後上拋或回傳明確失敗，不要 except: pass"),
     "ruff:print": ("RULE-CODE-004", "改用模組 logger；只有 entrypoints 可以 print"),
@@ -97,7 +101,8 @@ PREFIX_TO_CHECK: dict[str, str] = {
     "[Transaction]": "review_guard:transaction", "[PathTraversal]": "review_guard:path_traversal", "[LogSecret]": "review_guard:log_secret",
     "[Timeout]": "review_guard:timeout", "[OfflineTest]": "review_guard:offline_test", "[Raises]": "review_guard:raises",
     "[Inherit]": "review_guard:inheritance", "[McpStdout]": "review_guard:mcp_stdout", "[LockNetwork]": "review_guard:lock_network",
-    "[OrmImport]": "review_guard:orm_import",
+    "[OrmImport]": "review_guard:orm_import", "[WebInServices]": "review_guard:web_in_services", "[StaticCache]": "review_guard:static_cache",
+    "[Frozen]": "review_guard:frozen", "[ElifChain]": "review_guard:elif_chain",
 }
 
 

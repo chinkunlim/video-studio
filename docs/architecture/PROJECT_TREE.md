@@ -64,6 +64,7 @@ video-studio/
 │   │   │   ├── ROADMAP.md
 │   │   │   ├── SECURITY.md
 │   │   │   └── update.sh
+│   │   ├── action_pins.py
 │   │   ├── adr_links.py
 │   │   ├── agent_env.py
 │   │   ├── agents_md.py
@@ -110,6 +111,7 @@ video-studio/
 │   │   │   │   ├── guard_design.py
 │   │   │   │   ├── guard_rules.py
 │   │   │   │   ├── guard_security.py
+│   │   │   │   ├── guard_structure.py
 │   │   │   │   ├── guard_web.py
 │   │   │   │   └── review_guard.py
 │   │   │   └── SKILL.md

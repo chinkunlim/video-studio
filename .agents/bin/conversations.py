@@ -36,6 +36,7 @@ FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the 
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
 
+from messages import t  # noqa: E402
 from project_config import SECRET_PATTERNS  # noqa: E402
 
 FOLDER = ROOT / ".agents" / "conversations"
@@ -369,7 +370,7 @@ def handover_command(args: argparse.Namespace) -> int:
         try:
             print("\n".join(handover.autosave(ROOT, args.event, handover.hook_input())))
         except (OSError, ValueError, RuntimeError) as exc:  # a hook must never block the agent
-            print(f"⚠️ 自動保存失敗（不影響工作）：{exc}", file=sys.stderr)
+            print(t('conversations.autosave_failed', ROOT, exc=exc), file=sys.stderr)
         return 0
     passphrase = None
     if args.encrypt:
@@ -377,14 +378,14 @@ def handover_command(args: argparse.Namespace) -> int:
 
         passphrase = getpass.getpass("交接包加密密碼：") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
         if not passphrase:
-            print("❌ 沒有密碼，沒有產生交接包", file=sys.stderr)
+            print(t('conversations.no_password', ROOT), file=sys.stderr)
             return 1
     try:
         target = handover.bundle(ROOT, passphrase)
     except (OSError, RuntimeError) as exc:
         print(f"❌ {exc}", file=sys.stderr)
         return 1
-    print(f"📦 交接包：{target}（先讀裡面的 README.md）")
+    print(t('conversations.bundle', ROOT, target=target))
     return 0
 
 
@@ -411,9 +412,9 @@ def main(argv: list[str] | None = None) -> int:
         return handover_command(args)
     if args.cmd == "prune":
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.before):
-            print("❌ --before 必須是 YYYY-MM-DD", file=sys.stderr)
+            print(t('conversations.bad_date', ROOT), file=sys.stderr)
             return 1
-        print(f"🗑️ 已刪除 {prune(args.before)} 個對話紀錄檔")
+        print(t('conversations.pruned', ROOT, count=prune(args.before)))
         return 0
     for path in list_summaries():
         print(path.relative_to(ROOT).as_posix())

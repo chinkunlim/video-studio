@@ -33,6 +33,7 @@ ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AG
 sys.path.insert(0, str(FW / "lib"))
 sys.path.insert(0, str(FW / "bin"))
 
+from messages import t  # noqa: E402
 import docs_tool  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -82,10 +83,10 @@ def promote(root: Path, name: str, apply: bool) -> int:
     """
     draft = root / DRAFTS / name
     if not (draft / "SKILL.md").is_file():
-        print(f"❌ 找不到草稿 {DRAFTS / name}/SKILL.md（agentctl skill list 查看）")
+        print(t('skill.no_draft', ROOT, drafts=DRAFTS / name))
         return 1
     if (root / SKILLS / name).exists():
-        print(f"❌ 已經有同名的 skill：{SKILLS / name}")
+        print(t('skill.exists', ROOT, skills=SKILLS / name))
         return 1
     added = len(frontmatter(draft / "SKILL.md"))
     report = docs_tool.context_report(root)
@@ -94,12 +95,12 @@ def promote(root: Path, name: str, apply: bool) -> int:
     candidates = merge_candidates(root, frontmatter(draft / "SKILL.md"))
     merge = "、".join(f"{n}（相似度 {s:.0%}）" for n, s in candidates)
     if current + added > limit:
-        print(f"❌ 拒絕啟用 {name}：常駐內容會從 {current} 字變成 {current + added} 字，超過上限 {limit} 字。")
-        print(f"   可以改成併入現有的 skill：{merge or '（沒有）'}；或先精簡其他 skill 的 description。")
+        print(t('skill.too_big', ROOT, name=name, current=current, after=current + added, limit=limit))
+        print(t('skill.merge_hint', ROOT, merge=merge or '（沒有）'))
         return 1
-    print(f"📋 {name}：常駐內容 {current} → {current + added} 字（上限 {limit}）；可考慮併入：{merge or '（沒有）'}")
+    print(t('skill.promote_plan', ROOT, name=name, current=current, after=current + added, limit=limit, merge=merge or '（沒有）'))
     if not apply:
-        print(f"（預覽）使用者同意後執行：agentctl skill promote {name} --yes")
+        print(t('skill.promote_preview', ROOT, name=name))
         return 0
     shutil.move(str(draft), str(root / SKILLS / name))
     catalog_path = root / SKILLS / "catalog.json"
@@ -108,7 +109,7 @@ def promote(root: Path, name: str, apply: bool) -> int:
     catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     subprocess.run([sys.executable, str(root / "scripts" / "agentctl.py"), "sync"], cwd=root, capture_output=True, check=False)
     logger.info("skill promoted: %s", name)
-    print(f"✅ 已啟用 {name}（.agents/skills/{name}/，catalog.json tier=project）；常駐內容現在 {docs_tool.context_report(root)['always_loaded_chars']} 字")
+    print(t('skill.promoted', ROOT, name=name, folder=name, always_loaded_chars=docs_tool.context_report(root)['always_loaded_chars']))
     return 0
 
 
