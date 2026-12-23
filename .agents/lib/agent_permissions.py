@@ -15,22 +15,34 @@ import logging
 logger = logging.getLogger(__name__)
 
 # `{project}` becomes `[project] name` (RULE-CORE-005 keeps credential files in ~/.config/<project>/)
+# Bare `.env` matches at any depth (`.env.example` stays readable). Claude Code splits `a | b` into
+# subcommands before matching, so a pattern containing `|` never matches; the exact `sh` / `bash`
+# (a shell reading commands from stdin) is what `curl … | sh` leaves after the split (ISSUE-050).
 FRAMEWORK_DENY: tuple[str, ...] = (
-    "Read(./.env)",
-    "Read(./.env.local)",
+    "Read(.env)",
+    "Read(.env.local)",
     "Read(~/.ssh/**)",
     "Read(~/.aws/**)",
     "Read(~/.config/{project}/**)",
-    "Bash(curl * | sh)",
-    "Bash(curl * | bash)",
-    "Bash(wget * | sh)",
-    "Bash(wget * | bash)",
+    "Bash(sh)",
+    "Bash(bash)",
     "Bash(sudo *)",
     "Bash(pip install *)",
     "Bash(npm *)",
     "Bash(npx *)",
     "Bash(git push --force*)",
     "Bash(git push -f*)",
+)
+
+# Items earlier versions added and `sync` now removes (ISSUE-050: pipe patterns never match;
+# `./.env` only matched the root `.env`). Only these exact strings are removed.
+RETIRED_DENY: tuple[str, ...] = (
+    "Read(./.env)",
+    "Read(./.env.local)",
+    "Bash(curl * | sh)",
+    "Bash(curl * | bash)",
+    "Bash(wget * | sh)",
+    "Bash(wget * | bash)",
 )
 
 
@@ -46,25 +58,28 @@ def framework_deny(project: str) -> list[str]:
     return [item.replace("{project}", project) for item in FRAMEWORK_DENY]
 
 
-def merge_deny(settings: dict, project: str) -> tuple[list[str], list[str]]:
-    """Add the missing framework deny items to a settings table, keeping the user's items as they are.
+def merge_deny(settings: dict, project: str) -> tuple[list[str], list[str], list[str]]:
+    """Add the missing framework deny items and drop retired ones, keeping the user's items as they are.
 
     Args:
         settings: Parsed `.claude/settings.json` (changed in place).
         project: The project name.
 
     Returns:
-        `(added, overridden)`: the deny items added, and the user's allow items that a framework deny
-        item now overrides (deny wins in Claude Code; they are kept, only reported).
+        `(added, overridden, removed)`: the deny items added; the user's allow items that a framework
+        deny item now overrides (deny wins in Claude Code; kept, only reported); and the retired
+        framework items removed (ISSUE-050).
     """
     permissions = settings.setdefault("permissions", {})
     deny = permissions.setdefault("deny", [])
+    removed = [item for item in deny if item in RETIRED_DENY]
+    deny[:] = [item for item in deny if item not in RETIRED_DENY]
     ours = framework_deny(project)
     added = [item for item in ours if item not in deny]
     deny.extend(added)
     overridden = [item for item in permissions.get("allow", []) if item in ours]
-    logger.info("merge deny added=%d overridden=%d", len(added), len(overridden))
-    return added, overridden
+    logger.info("merge deny added=%d overridden=%d removed=%d", len(added), len(overridden), len(removed))
+    return added, overridden, removed
 
 
 def missing_deny(settings: dict, project: str) -> list[str]:

@@ -389,7 +389,8 @@ def write_permissions(root: Path, project: str) -> list[str]:
     """Merge the framework deny list into the project's `.claude/settings.json` (SPEC-019 R2, R11).
 
     Only missing items are added; the user's allow/deny/ask items and other keys stay as they are.
-    A file that is not valid JSON is never overwritten. Allow items the new deny overrides are reported.
+    A file that is not valid JSON is never overwritten. Allow items the new deny overrides are reported;
+    retired framework items (`agent_permissions.RETIRED_DENY`) are removed (ISSUE-050).
 
     Args:
         root: Project root directory.
@@ -407,12 +408,15 @@ def write_permissions(root: Path, project: str) -> list[str]:
     if not isinstance(settings, dict) or not isinstance(settings.get("permissions", {}), dict):
         logger.warning("settings.json has an unexpected shape; deny list skipped")
         return []
-    added, overridden = agent_permissions.merge_deny(settings, project)
+    added, overridden, removed = agent_permissions.merge_deny(settings, project)
     for item in overridden:
         print(t("sync.allow_overridden", ROOT, item=item))
-    if not added:
+    if not added and not removed:
         return []
-    print(t("sync.deny_added", ROOT, count=len(added)))
+    if removed:  # ISSUE-050: retired framework items that never matched
+        print(t("sync.deny_removed", ROOT, items="、".join(removed)))
+    if added:
+        print(t("sync.deny_added", ROOT, count=len(added)))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return [".claude/settings.json"]
