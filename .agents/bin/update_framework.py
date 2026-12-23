@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -38,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 
+logger = logging.getLogger(__name__)
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009; `--project` overrides
 sys.path.insert(0, str(FW / "lib"))
@@ -536,12 +538,17 @@ def main(argv: list[str] | None = None) -> int:
     adopted = adopt_scale(ROOT)
     if adopted:
         print(adopted)
-    for script in ("sync_agent_adapters.py", "update_tree.py"):
-        res = subprocess.run([sys.executable, str(FW / "bin" / script)], cwd=ROOT, check=False,
-                             capture_output=True, text=True)
-        for line in res.stdout.splitlines():  # cleanups of leftovers from older versions (SPEC-004 R2.3)
-            if line.startswith("🧹"):
-                print(line)
+    # Run the project's own `agentctl sync` (entry files, deny list, tree): the scripts next to this file
+    # belong to the template when called as `--from <template> --project <project>`, and they would
+    # regenerate the template instead of the project (ISSUE-051).
+    res = subprocess.run([sys.executable, str(ROOT / "scripts" / "agentctl.py"), "sync"], cwd=ROOT, check=False,
+                         capture_output=True, text=True)
+    if res.returncode != 0:
+        logger.warning("project sync failed: %s", res.stderr.strip()[-500:])
+        print(t("update.sync_failed", ROOT))
+    for line in res.stdout.splitlines():  # cleanups of leftovers from older versions (SPEC-004 R2.3)
+        if line.startswith(("🧹", "🛡️", "⚠️")):
+            print(line)
     print(t('update.done', ROOT, updated=len(plan['update']) + len(plan['add']), merged_count=len(merged), still_count=len(still)))
     return 0
 
