@@ -9,6 +9,11 @@
     "manual": true,
     "len": 41
   },
+  "RULE-AI-003": {
+    "file": "docs/standards/LOCAL_AI_ENVIRONMENT.md",
+    "manual": true,
+    "len": 140
+  },
   "RULE-ARCH-001": {
     "file": "docs/standards/architecture/layers.md",
     "manual": true,
@@ -216,8 +221,8 @@
   },
   "RULE-CODE-027": {
     "file": "docs/standards/coding/principles.md",
-    "manual": true,
-    "len": 35
+    "manual": false,
+    "len": 60
   },
   "RULE-CODE-028": {
     "file": "docs/standards/coding/principles.md",
@@ -231,8 +236,8 @@
   },
   "RULE-CODE-030": {
     "file": "docs/standards/coding/principles.md",
-    "manual": true,
-    "len": 59
+    "manual": false,
+    "len": 85
   },
   "RULE-CODE-031": {
     "file": "docs/standards/coding/principles.md",
@@ -449,6 +454,11 @@
     "manual": true,
     "len": 42
   },
+  "RULE-CODE-097": {
+    "file": "docs/standards/coding/browser_automation.md",
+    "manual": true,
+    "len": 200
+  },
   "RULE-COLLAB-001": {
     "file": "docs/standards/MULTI_AGENT_COLLABORATION.md",
     "manual": false,
@@ -653,6 +663,11 @@
     "file": "docs/standards/coding/data_guard.md",
     "manual": true,
     "len": 177
+  },
+  "RULE-DATA-010": {
+    "file": "docs/standards/coding/data_guard.md",
+    "manual": true,
+    "len": 103
   },
   "RULE-DOCS-001": {
     "file": "docs/standards/STANDARDS.md",
@@ -1101,13 +1116,13 @@
   },
   "RULE-WEB-024": {
     "file": "docs/standards/web/fastapi_mcp.md",
-    "manual": true,
-    "len": 97
+    "manual": false,
+    "len": 121
   },
   "RULE-WEB-030": {
     "file": "docs/standards/web/fastapi_mcp.md",
-    "manual": true,
-    "len": 98
+    "manual": false,
+    "len": 122
   },
   "RULE-WEB-031": {
     "file": "docs/standards/web/fastapi_mcp.md",

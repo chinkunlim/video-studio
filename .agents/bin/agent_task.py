@@ -46,6 +46,7 @@ sys.path.insert(0, str(FW / "lib"))
 
 import records_io  # noqa: E402  (atomic writes + records lock, SPEC-011)
 import work_scope  # noqa: E402
+from messages import t  # noqa: E402
 from project_config import load_config, md_cell, resolve_agent_identity  # noqa: E402
 
 LIVE_START = "<!-- LIVE_STATE_START -->"
@@ -392,7 +393,7 @@ def _load_task_or_fail(task_id: str) -> tuple[Path, dict] | None:
     """
     path = find_task_file(task_id)
     if not path:
-        print(f"❌ 找不到任務 `{task_id}`", file=sys.stderr)
+        print(t("task.not_found", ROOT, task=task_id), file=sys.stderr)
         return None
     return path, json.loads(path.read_text(encoding="utf-8"))
 
@@ -445,13 +446,13 @@ def cmd_create(title: str, paths: list[str], agent: str, checklist: bool = False
         save_task(path, task)
     if checklist:
         chk = write_task_checklist(task, root=ROOT)
-        print(f"📋 已建立實機驗收清單 ({chk.relative_to(ROOT)})")
+        print(t("task.device_checklist", ROOT, path=chk.relative_to(ROOT)))
     update_handoff_file(
         f"建立任務 `{task_id}`: {md_cell(title)}",
         resolved or "system",
         [f"**狀態**: `{task['status']}`", f"**相關範圍**: `{md_cell(', '.join(paths) or '-')}`"],
     )
-    print(f"✅ 已建立任務卡 `{task_id}` ({path.relative_to(ROOT)})" + (f"，工作規模 {scope[0]}" if scope[0] else ""))
+    print(t("task.created", ROOT, task=task_id, path=path.relative_to(ROOT), scope=t("task.scope_suffix", ROOT, scope=scope[0]) if scope[0] else ""))
     import path_rules  # noqa: E402  (same .agents/lib already on sys.path)
 
     print(path_rules.JUDGMENT_REMINDER)
@@ -518,7 +519,7 @@ def cmd_scope(task_id: str, scope: str, reason: str) -> int:
     task.update(scope=scope, scope_reason=reason)
     _record(task, "scope_changed", scope=f"{old or '-'} -> {scope}", reason=reason or "-")
     save_task(path, task)
-    print(f"✅ {task_id} 工作規模：{old or '未標'} → {scope}" + (f"（理由：{reason}）" if reason else ""))
+    print(t("task.scope_changed", ROOT, task=task_id, old=old or t("task.scope_unset", ROOT), scope=scope, reason=t("task.reason_suffix", ROOT, reason=reason) if reason else ""))
     _scope_hints(scope, task.get("scale_at_create") or work_scope.sc.project_scale(load_config(ROOT)))
     return 0
 
@@ -538,7 +539,7 @@ def cmd_checklist(task_id: str, force: bool = False) -> int:
         return 1
     _, task = loaded
     dest = write_task_checklist(task, root=ROOT, force=force)
-    print(f"📋 已產生驗收清單：{dest.relative_to(ROOT)}")
+    print(t("task.checklist", ROOT, path=dest.relative_to(ROOT)))
     return 0
 
 
@@ -560,7 +561,7 @@ def cmd_claim(task_id: str, agent: str, force: bool) -> int:
     status, owner = task.get("status"), task.get("agent") or ""
     blocked = status == "done" or (status == "in_progress" and owner and owner != agent)
     if blocked and not force:
-        print(f"❌ `{task['id']}` 目前狀態為 `{status}` (Agent: {owner or '-'})；確認要接手請加 --force", file=sys.stderr)
+        print(t("task.claim_blocked", ROOT, task=task["id"], status=status, owner=owner or "-"), file=sys.stderr)
         return 1
     previous = owner or task.get("handed_off_from") or ""
     task.update({"agent": agent, "status": "in_progress"})
@@ -572,7 +573,7 @@ def cmd_claim(task_id: str, agent: str, force: bool) -> int:
     if task.get("todo_items"):
         bullets.append(f"**延續待辦事項**: {md_cell(task['todo_items'])}")
     update_handoff_file(f"認領任務 `{task['id']}` ({md_cell(task.get('title', ''))})", agent, bullets)
-    print(f"✅ `{task['id']}` 已由 Agent `{agent}` 認領")
+    print(t("task.claimed", ROOT, task=task["id"], agent=agent))
     return 0
 
 
@@ -605,7 +606,7 @@ def cmd_handoff(task_id: str, agent: str, to_agent: str, notes: dict[str, str]) 
     if notes["blockers"]:
         bullets.append(f"**已知卡點 / 風險 (Blockers)**: {md_cell(notes['blockers'])}")
     update_handoff_file(f"任務交接 `{task['id']}` — {md_cell(task.get('title', ''))}", from_agent, bullets)
-    print(f"🤝 已登錄 `{task['id']}` 交接 [handed_off] (`{from_agent}` ➔ `{target}`)")
+    print(t("task.handed_off", ROOT, task=task["id"], source=from_agent, target=target))
     return 0
 
 
@@ -631,7 +632,7 @@ def cmd_done(task_id: str, summary: str, agent: str = "") -> int:
     save_task(path, task)
     bullets = ["**狀態**: ✅ 已完成 (`done`)", f"**完成摘要**: {md_cell(summary or '(無)')}"]
     update_handoff_file(f"完成任務 `{task['id']}` — {md_cell(task.get('title', ''))}", actor, bullets)
-    print(f"✅ 已完成 `{task['id']}` (Agent: `{actor}`)")
+    print(t("task.done", ROOT, task=task["id"], agent=actor))
     return 0
 
 
@@ -654,7 +655,7 @@ def cmd_park(task_id: str, status: str, reason: str, agent: str = "") -> int:
         return 1
     path, task = loaded
     if not reason.strip():
-        print("❌ 請用 --reason 寫明原因", file=sys.stderr)
+        print(t("task.need_reason", ROOT), file=sys.stderr)
         return 1
     actor = agent or task.get("agent") or resolve_agent_identity(root=ROOT, task_id=task_id)[0]
     task.update({"status": status, "park_reason": reason, "blockers": reason})
@@ -674,13 +675,13 @@ def cmd_list() -> int:
     """
     tasks = load_all_tasks()
     if not tasks:
-        print('ℹ️ 目前沒有任務卡（可用 `python3 scripts/agentctl.py task create "標題"` 建立）。')
+        print(t("task.none", ROOT))
         return 0
     print(f"{'ID':<10} {'STATUS':<13} {'AGENT':<15} {'NEXT':<12} TITLE")
     print("-" * 80)
-    for t in tasks:
-        next_agent = t.get("handed_off_to", "-") if t.get("status") == "handed_off" else "-"
-        print(f"{t['id']:<10} {t.get('status', ''):<13} {t.get('agent') or '-':<15} {next_agent:<12} {t.get('title', '')}")
+    for card in tasks:
+        next_agent = card.get("handed_off_to", "-") if card.get("status") == "handed_off" else "-"
+        print(f"{card['id']:<10} {card.get('status', ''):<13} {card.get('agent') or '-':<15} {next_agent:<12} {card.get('title', '')}")
     return 0
 
 
@@ -760,12 +761,12 @@ def cmd_note(task_id: str, text: str) -> int:
     """
     path = find_task_file(task_id)
     if path is None:
-        print(f"❌ 找不到任務卡 {task_id}", file=sys.stderr)
+        print(t("task.card_not_found", ROOT, task=task_id), file=sys.stderr)
         return 1
     task = json.loads(path.read_text(encoding="utf-8"))
     task["done_items"] = [*(task.get("done_items") or []), f"{date.today().isoformat()} {text}"]
     save_task(path, task)
-    print(f"✅ 已記錄到 {task_id.upper()}")
+    print(t("task.recorded", ROOT, task=task_id.upper()))
     return 0
 
 

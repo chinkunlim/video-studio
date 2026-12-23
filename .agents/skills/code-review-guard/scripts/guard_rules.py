@@ -23,7 +23,7 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost")
 NOT_DOCUMENTED = {"NotImplementedError", "SystemExit"}  # abstract placeholders and exit codes, not errors callers handle
 
 
-def _dotted(node: ast.AST) -> str:
+def dotted_name(node: ast.AST) -> str:
     """Render a call target such as `requests.get` or `urllib.request.urlopen` as text.
 
     Args:
@@ -42,7 +42,7 @@ def _dotted(node: ast.AST) -> str:
     return ""
 
 
-def _http_call(node: ast.Call) -> str:
+def http_call_name(node: ast.Call) -> str:
     """The name of a module-level HTTP call (`requests.get`, `httpx.post`, `urlopen`), or "".
 
     Args:
@@ -51,7 +51,7 @@ def _http_call(node: ast.Call) -> str:
     Returns:
         The dotted name when the call reaches the network, otherwise "".
     """
-    name = _dotted(node.func)
+    name = dotted_name(node.func)
     parts = name.split(".")
     if len(parts) == 2 and parts[0] in HTTP_MODULES and parts[1] in HTTP_VERBS:
         return name
@@ -69,7 +69,7 @@ def timeout_issues(tree: ast.Module) -> list[Finding]:
     """
     found: list[Finding] = []
     for node in ast.walk(tree):
-        name = _http_call(node) if isinstance(node, ast.Call) else ""
+        name = http_call_name(node) if isinstance(node, ast.Call) else ""
         if name and not any(k.arg == "timeout" for k in node.keywords):
             found.append(("IMPORTANT", node.lineno, f"[Timeout] {name}() 沒有 timeout；每個外部呼叫都要有逾時（例如 timeout=30），重試要有上限。"))
     return found
@@ -93,7 +93,7 @@ def network_in_test_issues(tree: ast.Module, rel: str) -> list[Finding]:
         return []
     found: list[Finding] = []
     for node in ast.walk(tree):
-        name = _http_call(node) if isinstance(node, ast.Call) else ""
+        name = http_call_name(node) if isinstance(node, ast.Call) else ""
         if name:
             found.append(("IMPORTANT", node.lineno, f"[OfflineTest] 單元測試呼叫了 {name}()；改讀 tests/fixtures/ 的樣本，連網的測試放 tests/e2e/。"))
     return found
@@ -126,7 +126,7 @@ def _raised_name(node: ast.Raise) -> str:
         The class name, e.g. `ValueError`.
     """
     exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
-    return _dotted(exc).split(".")[-1] if exc is not None else ""
+    return dotted_name(exc).split(".")[-1] if exc is not None else ""
 
 
 def raises_doc_issues(tree: ast.Module) -> list[Finding]:

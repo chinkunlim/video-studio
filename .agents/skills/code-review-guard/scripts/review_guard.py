@@ -54,6 +54,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import guard_security  # noqa: E402  (credential / config / except checks, SPEC-003 R2)
+import guard_design  # noqa: E402
 import guard_rules  # noqa: E402
 import guard_web  # noqa: E402  (FastAPI factory, MCP confirm, committed migrations, SPEC-011 R17)
 
@@ -238,6 +239,20 @@ def max_indent_depth(lines: list[str]) -> int:
         if line.strip() and not line.strip().startswith(("#", "//")):
             depth = max(depth, max(0, len(line) - len(line.lstrip(" ")) - base) // 4)
     return depth
+
+
+def guard_design_issues(tree: ast.Module, rel: str) -> list[tuple[str, int, str]]:
+    """Run the R-24 design checks (inheritance, MCP stdout, lock + network, ORM imports) on one module.
+
+    Args:
+        tree: Parsed module.
+        rel: Repo-relative file path.
+
+    Returns:
+        `(severity, line, message)` findings.
+    """
+    return (guard_design.inheritance_issues(tree) + guard_design.mcp_stdout_issues(tree, rel)
+            + guard_design.lock_network_issues(tree) + guard_design.orm_import_issues(tree, rel))
 
 
 def check_fn_metrics(rel: str, name: str, lineno: int, sizes: tuple[int, int, int], quality: dict) -> list[dict]:
@@ -448,6 +463,7 @@ def audit_python_file(text: str, rel: str, layer: str | None, config: dict) -> l
     extra += [] if is_test_file(rel) else guard_web.module_app_issues(tree) + guard_web.mcp_confirm_issues(tree, rel)
     extra += [] if is_test_file(rel) else guard_web.transaction_issues(tree) + guard_web.path_traversal_issues(tree) + guard_security.log_secret_issues(tree)  # R-16
     extra += guard_rules.network_in_test_issues(tree, rel) if is_test_file(rel) else guard_rules.timeout_issues(tree) + guard_rules.raises_doc_issues(tree)  # R-22
+    extra += [] if is_test_file(rel) else guard_design_issues(tree, rel)  # R-24
     issues += [_issue(sev, rel, line, msg) for sev, line, msg in extra]
     has_functions = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(tree))
     if layer and has_functions and logger_required(rel, layer, config) and not python_has_module_logger(tree):

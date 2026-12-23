@@ -67,6 +67,10 @@ CHECKS: dict[str, tuple[str, str]] = {
     "review_guard:timeout": ("RULE-CODE-071", "HTTP 呼叫加 timeout=…，重試與輪詢加次數與總時間上限"),
     "review_guard:offline_test": ("RULE-TEST-001", "單元測試改讀 tests/fixtures/ 的樣本；需要網路的測試移到 tests/e2e/"),
     "review_guard:raises": ("RULE-CODE-003", "在 docstring 加 Raises:，寫明例外型別與觸發條件"),
+    "review_guard:inheritance": ("RULE-CODE-027", "改用組合：把父類別的行為注入成協作者或策略函式，繼承最多 2 層"),
+    "review_guard:mcp_stdout": ("RULE-WEB-024", "stdio MCP 不寫 stdout；改用 logger（stderr 與 DATA_DIR/logs/）"),
+    "review_guard:lock_network": ("RULE-CODE-030", "先在鎖外完成網路呼叫，鎖只包住本地的讀改寫，並在 finally 釋放"),
+    "review_guard:orm_import": ("RULE-WEB-030", "經過 adapters/db 的 repository 取得 domain 物件，不直接 import ORM 模型"),
     "check:typecheck": ("RULE-CODE-002", "補上參數與回傳值的型別註記，執行 [commands] typecheck（mypy --strict）"),
     "ruff:except": ("RULE-CODE-032", "捕捉具體的例外，記 WARNING／ERROR 後上拋或回傳明確失敗，不要 except: pass"),
     "ruff:print": ("RULE-CODE-004", "改用模組 logger；只有 entrypoints 可以 print"),
@@ -92,6 +96,8 @@ PREFIX_TO_CHECK: dict[str, str] = {
     "[WebApp]": "review_guard:webapp", "[McpConfirm]": "review_guard:mcp_confirm", "[Migration]": "review_guard:migration",
     "[Transaction]": "review_guard:transaction", "[PathTraversal]": "review_guard:path_traversal", "[LogSecret]": "review_guard:log_secret",
     "[Timeout]": "review_guard:timeout", "[OfflineTest]": "review_guard:offline_test", "[Raises]": "review_guard:raises",
+    "[Inherit]": "review_guard:inheritance", "[McpStdout]": "review_guard:mcp_stdout", "[LockNetwork]": "review_guard:lock_network",
+    "[OrmImport]": "review_guard:orm_import",
 }
 
 

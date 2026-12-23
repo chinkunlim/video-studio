@@ -22,11 +22,11 @@
 - **RULE-WEB-021**：OpenAPI 三重記錄：路由函式名稱即 operationId、docstring 寫用途與參數、每個路由宣告 `response_model` 與 `tags`、欄位有 `Field(description=...)`；網頁導覽列放 `/docs` 連結；`README.md` 與 `ARCHITECTURE.md` 登記 `/docs`。[人工]
 - **RULE-WEB-022**：MCP 同時提供 Streamable HTTP（`app.mount("/mcp", ...)`）與 stdio（`uv run <name>-mcp`）；`.mcp.json`（Claude Code）與 `.agents/mcp_config.json`（Antigravity）讓工具打開專案就找得到。[人工]
 - **RULE-WEB-023**：唯讀 MCP 工具可直接呼叫；寫入、刪除、提交、部署的工具要有 `confirm: bool = False`，沒有確認就拒絕並說明會做什麼。[檢查：review_guard:mcp_confirm]
-- **RULE-WEB-024**：stdio 模式的 MCP 禁止 `print` 到 stdout（那是 JSON-RPC 通道），log 一律走 logger（stderr 與 `DATA_DIR/logs/`）。[人工]
+- **RULE-WEB-024**：stdio 模式的 MCP 禁止 `print` 到 stdout（那是 JSON-RPC 通道），log 一律走 logger（stderr 與 `DATA_DIR/logs/`）。[檢查：review_guard:mcp_stdout]
 
 ## 規則：資料庫（SQLAlchemy 2.0 + Alembic + SQLite）
 
-- **RULE-WEB-030**：ORM 模型、engine／session、repository 放 `src/<pkg>/adapters/db/`；其他層只拿到 domain 物件，不 import ORM 模型。[人工]
+- **RULE-WEB-030**：ORM 模型、engine／session、repository 放 `src/<pkg>/adapters/db/`；其他層只拿到 domain 物件，不 import ORM 模型。[檢查：review_guard:orm_import]
 - **RULE-WEB-031**：`DATABASE_URL` 只在 config 層讀取（留空 = `<DATA_DIR>/db/app.db`）；換 PostgreSQL 只改 `.env`。[人工]
 - **RULE-WEB-032**：交易一律用 `session_scope()`（成功 commit、錯誤 rollback）；交易中不呼叫外部 API、不做長時間運算；HTTP 路由用框架的 `request_session()` 時由請求中介層收尾，可在路由結尾 commit。[檢查：review_guard:transaction]
 - **RULE-WEB-033**：改 `models.py` 後執行 `uv run alembic revision --autogenerate -m "..."` 並補上說明；`[commands] dbcheck`（`alembic upgrade head && alembic check`）在模型與遷移不一致時失敗。[人工]

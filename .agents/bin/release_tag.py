@@ -35,6 +35,9 @@ from pathlib import Path
 
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
+sys.path.insert(0, str(FW / "lib"))
+
+from messages import t  # noqa: E402
 logger = logging.getLogger(__name__)
 
 
@@ -115,26 +118,26 @@ def push_main(argv: list[str]) -> int:
     except release_tools.ReleaseError as exc:
         print(f"❌ {exc}")
         return 1
-    print(f"🚀 將執行：{' '.join(plan['command'])}")
+    print(t("release.will_run", ROOT, command=" ".join(plan["command"])))
     if not args.yes:
-        print("（預覽）使用者同意後執行：python3 scripts/agentctl.py release push --yes")
+        print(t("release.push_preview", ROOT))
         return 0
     code, output = release_tools.push_release(ROOT, plan, env={"ALLOW_PUSH": "1"})
     print(output.strip())
     if code != 0:
-        print("❌ 推送失敗，遠端沒有任何變更（--atomic）")
+        print(t("release.push_failed", ROOT))
         return 1
     if args.no_wait:
         return 0
     ci = subprocess.run([sys.executable, str(FW / "bin" / "ci_status.py"), "--wait"], cwd=ROOT, check=False)
     if ci.returncode in (3, 4):  # still running, or the status could not be read: not a failure (ISSUE-025)
-        state = "還在執行" if ci.returncode == 3 else "讀不到"
-        print(f"⚠️ {plan['tag']} 已推送；CI 狀態{state}，不是失敗。稍後執行 `python3 scripts/agentctl.py ci --wait` 確認。")
+        state = t("release.ci_running", ROOT) if ci.returncode == 3 else t("release.ci_unreadable", ROOT)
+        print(t("release.ci_pending", ROOT, tag=plan["tag"], state=state))
         return ci.returncode
     if ci.returncode != 0:
-        print(f"❌ CI 沒有通過。{release_tools.fix_forward_hint(plan['version'])}")
+        print(t("release.ci_failed", ROOT, hint=release_tools.fix_forward_hint(plan["version"])))
         return 1
-    print(f"✅ {plan['tag']} 已推送且 CI 通過；要建立 GitHub Release：python3 scripts/agentctl.py release {plan['tag']}")
+    print(t("release.pushed_ok", ROOT, tag=plan["tag"]))
     return 0
 
 
@@ -169,8 +172,8 @@ def ship(argv: list[str]) -> int:
     steps = [f"1. release prepare --bump {args.bump}（finish --tag：快速檢查、測試、升版、本機 tag）",
              "2. release push --yes（分支與 tag 一起推送，等 CI）", "3. release publish vX.Y.Z --yes（建立 GitHub Release）"]
     if not args.yes:
-        print("🚢 release ship 會依序執行（任何一步失敗就停）：\n" + "\n".join(f"   {s}" for s in steps))
-        print("（預覽）使用者同意推送與發布後執行：python3 scripts/agentctl.py release ship --yes")
+        print(t("release.ship_plan", ROOT, steps="\n".join(f"   {s}" for s in steps)))
+        print(t("release.ship_preview", ROOT))
         return 0
     code = finish(["--tag", "--bump", args.bump]) or push_main(["--yes"])
     if code:
@@ -201,22 +204,22 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     tag = args.tag or git("tag", "--list", "v*", "--sort=-v:refname").split("\n")[0]
     if not tag:
-        print("❌ 沒有版本標籤：先執行 agentctl finish --tag")
+        print(t("release.no_tag", ROOT))
         return 1
     changelog = ROOT / "CHANGELOG.md"
     notes = section_for(changelog.read_text(encoding="utf-8") if changelog.is_file() else "", tag.lstrip("v"))
     if not notes:
-        print(f"❌ CHANGELOG.md 沒有 ## [{tag.lstrip('v')}] 段落")
+        print(t("release.no_section", ROOT, version=tag.lstrip("v")))
         return 1
-    print(f"📝 {tag} 的發布說明：\n\n{notes}\n")
+    print(t("release.notes", ROOT, tag=tag, notes=notes))
     if not args.yes:
-        print(f"（預覽）使用者同意後執行：agentctl release {tag} --yes")
+        print(t("release.publish_preview", ROOT, tag=tag))
         return 0
     if not shutil.which("gh"):
-        print("❌ 需要 GitHub CLI：brew install gh，再 gh auth login")
+        print(t("release.need_gh", ROOT))
         return 1
     if not git("ls-remote", "--tags", "origin", f"refs/tags/{tag}"):
-        print(f"❌ 遠端還沒有 {tag}：使用者同意推送後先 git push origin {tag}")
+        print(t("release.tag_not_pushed", ROOT, tag=tag))
         return 1
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as fh:
         fh.write(notes)
@@ -226,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     Path(fh.name).unlink(missing_ok=True)
     logger.info("gh release create %s %s -> %s", tag, flag, res.returncode)
     if flag == "--latest=false":
-        print(f"ℹ️ {tag} 不是最高版本，不會標成 Latest")
+        print(t("release.not_latest", ROOT, tag=tag))
     return res.returncode
 
 
