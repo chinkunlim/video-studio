@@ -402,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     fixed = [] if args.no_fix or args.json or os.environ.get("CI") else refresh_generated()
     if fixed:
-        print(f"🔄 已自動更新產生的檔案（目錄樹、README 數字、功能盤點、反向連結）：{', '.join(fixed)}；記得 commit")
+        print(t('check.refreshed', ROOT, files=', '.join(fixed)))
     results = run_all(args)
     failed = [r for r in results if r.returncode != 0]
     if args.json:

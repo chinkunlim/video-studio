@@ -28,6 +28,7 @@ from pathlib import Path
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 sys.path.insert(0, str(FW / "bin"))
 
 import rule_registry  # noqa: E402
@@ -458,16 +459,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     rules = collect_rules(ROOT)
     if args.update_lock:
-        print(f"✅ 已更新 {write_lock(ROOT, rules).relative_to(ROOT)}（{len(rules)} 條規則）")
+        print(t('docs_lint.lock_updated', ROOT, path=write_lock(ROOT, rules).relative_to(ROOT), rules_count=len(rules)))
     if args.semantic:
         report = semantic_report(ROOT, rules)
-        print(f"📝 語意體檢候選清單：{report}" if report else "ℹ️ 未設定 DATA_DIR，無法寫入報告")
+        print(t("docs_lint.semantic_report", ROOT, report=report) if report else t("docs_lint.no_data_dir", ROOT))
     errors, warnings = lint(ROOT)
     if args.json:
         print(json.dumps({"errors": errors, "warnings": warnings, "rules": len(rules)}, ensure_ascii=False, indent=2))
     else:
         print("\n".join([*(f"❌ {e}" for e in errors), *(f"⚠️ {w}" for w in warnings)]))
-        print(f"{'✅' if not errors else '❌'} docs lint：{len(rules)} 條規則，{len(errors)} 個錯誤，{len(warnings)} 個提醒")
+        print(t('docs_lint.summary', ROOT, mark='✅' if not errors else '❌', rules_count=len(rules), errors_count=len(errors), warnings_count=len(warnings)))
     if errors:
         rule_registry.log_rule_hits(ROOT, ["RULE-DOCS-001"], "docs_lint")
     return 1 if errors else 0

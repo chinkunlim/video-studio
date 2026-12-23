@@ -204,7 +204,7 @@ def report_failing(root: Path) -> int:
     if not scenarios:
         print(t('spec_trace.untagged_failures', ROOT))
     blocks = re.split(r"^=+$", output, flags=re.M)
-    print("\n--- 失敗測試的輸出 ---\n" + "\n".join(b.strip() for b in blocks if re.search(r"^(FAIL|ERROR):|Traceback", b, re.M))[:4000])
+    print(t("spec_trace.failed_output", ROOT) + "\n".join(b.strip() for b in blocks if re.search(r"^(FAIL|ERROR):|Traceback", b, re.M))[:4000])
     return 1
 
 
@@ -238,8 +238,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"✅ {head}")
         elif r in failing:
             errors += 1
-            print(f"❌ [RULE-TEST-023] {head}；缺：{', '.join(r['missing'])}。修正：在測試加 `@spec {r['id']} {r['missing'][0]}`，"
-                  f"或在規格該場景加 [Superseded by ADR-NNN]")
+            print(t('spec_trace.scenarios_missing', ROOT, head=head, missing=', '.join(r['missing']), id=r['id'], first=r['missing'][0]))
         else:
             why = "基準前的規格" if r["grandfathered"] and r["required"] else ("feature 級只提醒" if r["required"] else "尚未 Implemented")
             print(t('spec_trace.missing', ROOT, head=head, why=why, missing=', '.join(r['missing'][:12]), more=' …' if len(r['missing']) > 12 else ''))

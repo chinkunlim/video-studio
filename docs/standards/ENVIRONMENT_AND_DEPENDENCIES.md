@@ -7,7 +7,7 @@
 - **RULE-ENV-030**：`uv.lock` 與 `pnpm-lock.yaml` 要 commit；CI 用 `uv sync --locked`、`pnpm install --frozen-lockfile`。[人工]
 - **RULE-ENV-031**：`sudo`、修改家目錄設定檔（`~/.zshrc` 等）或任何全域安裝，先徵求使用者同意（核心規則 RULE-CORE-008 的細節）。[人工]
 - **RULE-ENV-032**：系統工具寫進專案的 `Brewfile`，用 `brew bundle` 安裝；不記錄就 `brew install`。[人工]
-- **RULE-ENV-033**：網址寫 `http://127.0.0.1:<port>`，不寫 `localhost`；不為了手機改綁 `0.0.0.0` 或用 `--lan`（核心規則 RULE-CORE-009 的細節）。[人工]
+- **RULE-ENV-033**：網址寫 `http://127.0.0.1:<port>`，不寫 `localhost`；不為了手機改綁 `0.0.0.0` 或用 `--lan`（核心規則 RULE-CORE-009 的細節）。[檢查：review_guard:localhost]
 - **RULE-ENV-034**：送到本機模型或外部服務的內容視為不可信任；含金鑰、個資或私有原始碼的內容不送到外部服務。[人工]
 
 > **原則**：主機只放「整台電腦共用一份」的工具（git、uv、nvm、gh、brew 安裝的系統程式）；專案用到的一切都裝在專案資料夾內，並由鎖定檔固定版本。主機本身的安裝步驟見 `00 init_dev_env` 的 macOS SOP，本文件只規範「在專案裡怎麼做」。

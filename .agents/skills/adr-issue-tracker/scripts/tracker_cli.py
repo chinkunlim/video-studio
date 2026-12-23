@@ -51,6 +51,24 @@ KINDS = {
 }
 
 
+def tr(key: str, **values: object) -> str:
+    """A framework message in the project's language (SPEC-017, ROADMAP R-10).
+
+    Args:
+        key: Message key in `.agents/lib/messages.py`.
+        **values: Values for the message's fields.
+
+    Returns:
+        The message text (run from the project root, so its language setting applies).
+    """
+    lib = str(framework_lib(Path.cwd()))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import messages  # type: ignore
+
+    return str(messages.t(key, Path.cwd(), **values))
+
+
 def framework_lib(root: Path) -> Path:
     """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
 
@@ -224,7 +242,7 @@ def link_roadmap(root: Path, record_id: str, title: str) -> str:
     """
     road = root / "docs" / "ROADMAP.md"
     if not road.is_file():
-        print("ℹ️ 沒有 docs/ROADMAP.md（system 級才有；agentctl scale set system 會補上），略過 --roadmap")
+        print(tr('tracker.no_roadmap'))
         return ""
     sys.path.insert(0, str(framework_lib(root)))
     import roadmap
@@ -311,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     kind = "adr" if args.add_adr else "issue"
     if args.supersedes and kind == "adr" and not next((root / KINDS["adr"]["folder"]).glob(f"{args.supersedes[4:]}-*.md"), None):
-        print(f"❌ 找不到 {args.supersedes}，沒有建立新的 ADR")
+        print(tr('tracker.no_superseded', supersedes=args.supersedes))
         return 1
     sys.path.insert(0, str(framework_lib(root)))
     try:
@@ -324,16 +342,16 @@ def main(argv: list[str] | None = None) -> int:
         with records_io.records_lock(root):
             target = create_record(root, kind, args)
     record_id = f"{KINDS[kind]['prefix']}-{target.name[:3]}"
-    print(f"✅ 已建立 {target.relative_to(root)}（請補完 TODO）")
+    print(tr('tracker.created', path=target.relative_to(root)))
     if args.roadmap:
         rid = link_roadmap(root, record_id, args.title)
         if rid:
-            print(f"🗺️ ROADMAP 新增 {rid}")
+            print(tr('tracker.roadmap_added', rid=rid))
     if args.supersedes and kind == "adr":
         affected = supersede(root, args.supersedes, record_id, target)
-        print(f"🔁 {args.supersedes} 已標為 Superseded by {record_id}")
+        print(tr('tracker.superseded', supersedes=args.supersedes, record_id=record_id))
         for line in affected:
-            print(f"   ⚠️ 受影響的 ROADMAP 項目，請檢查：{line}")
+            print(tr('tracker.roadmap_affected', line=line))
     return 0
 
 

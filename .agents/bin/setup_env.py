@@ -254,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         return check_dependencies()
     if args.install:
         rc_py, rc_node = install_python(), install_node()
-        print("✅ 環境安裝完成！" if rc_py == rc_node == 0 else "⚠️ 安裝過程有錯誤，請查看上方輸出。")
+        print(t("setup.done", ROOT) if rc_py == rc_node == 0 else t("setup.errors", ROOT))
         return rc_py or rc_node
     parser.print_help()
     return 0

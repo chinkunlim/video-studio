@@ -28,6 +28,7 @@ import sys
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 
 from project_config import load_config  # noqa: E402
 
@@ -154,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
     for line in problems:
         print(line)
     if not problems:
-        print("✅ README 的數字與實際相符")
+        print(t('readme.facts_ok', ROOT))
     return 1 if problems else 0
 
 

@@ -28,6 +28,7 @@ from pathlib import Path
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 
 import records_io  # noqa: E402
 
@@ -191,11 +192,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.verb == "check":
         dups = duplicates(ROOT)
         for kind, number, files in dups:
-            print(f"❌ {kind.prefix}-{number:03d} 有 {len(files)} 份：" + "、".join(p.relative_to(ROOT).as_posix() for p in files))
+            print(t("records.duplicate", ROOT, record=f"{kind.prefix}-{number:03d}", count=len(files), files="、".join(p.relative_to(ROOT).as_posix() for p in files)))
         if dups:
-            print("💡 保留較早的一份，較新的執行：agentctl records renumber <檔案>")
+            print(t('records.renumber_hint', ROOT))
             return 1
-        print("✅ 沒有重複的紀錄編號")
+        print(t('records.no_duplicates', ROOT))
         return 0
     try:
         print("\n".join(renumber(ROOT, (ROOT / args.file) if not Path(args.file).is_absolute() else Path(args.file))))

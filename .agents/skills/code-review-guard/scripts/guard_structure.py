@@ -5,6 +5,7 @@ Purpose:
     - RULE-WEB-009: static files are served with `NoCacheStaticFiles`, not a plain `StaticFiles`.
     - RULE-CODE-026: data in the `domain` layer is immutable (`@dataclass(frozen=True)`).
     - RULE-CODE-021: no long `if/elif` chain dispatching on one variable; use a registry instead.
+    - RULE-ENV-033: URLs are written `http://127.0.0.1:<port>`, not `localhost` (origin allowlists may list both).
     Each check returns `(severity, line, message)`; review_guard adds the file and the rule info.
     Kept apart from the other guard modules so each file stays small. Standard library only.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import logging
+import re
 
 from guard_rules import dotted_name
 
@@ -21,6 +23,7 @@ Finding = tuple[str, int, str]
 WEB_FRAMEWORKS = ("fastapi", "starlette")
 NO_WEB_LAYERS = ("services", "domain")
 MAX_BRANCHES = 5
+LOCALHOST_URL = re.compile(r"https?://localhost\b")
 
 
 def web_in_services_issues(tree: ast.Module, layer: str | None) -> list[Finding]:
@@ -130,4 +133,30 @@ def elif_chain_issues(tree: ast.Module) -> list[Finding]:
             current = current.orelse[0] if len(current.orelse) == 1 and isinstance(current.orelse[0], ast.If) else None
         if len(names) > MAX_BRANCHES and names[0] and all(n == names[0] for n in names):
             found.append(("IMPORTANT", node.lineno, f"[ElifChain] 依 `{names[0]}` 分派的 if/elif 有 {len(names)} 段；改用註冊表（dict）或介面擴充。"))
+    return found
+
+
+def localhost_issues(tree: ast.Module, rel: str) -> list[Finding]:
+    """Find `http://localhost…` URLs outside tests (RULE-ENV-033).
+
+    Args:
+        tree: Parsed module.
+        rel: Repo-relative path; test files may use either host.
+
+    Returns:
+        One finding per one-line string; a string inside a list, set or tuple (an origin allowlist next to
+        127.0.0.1) and multi-line text (generated code, docstrings) are not reported.
+    """
+    if rel.startswith("tests/") or "/tests/" in rel:
+        return []
+    groups = [e for n in ast.walk(tree) if isinstance(n, (ast.List, ast.Set, ast.Tuple)) for e in n.elts]
+    grouped = {id(inner) for e in groups for inner in ast.walk(e)}
+    grouped |= {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in n.values}  # counted with their f-string
+    found: list[Finding] = []
+    for node in ast.walk(tree):
+        if id(node) in grouped or not isinstance(node, (ast.Constant, ast.JoinedStr)):
+            continue
+        parts = [node] if isinstance(node, ast.Constant) else [v for v in node.values if isinstance(v, ast.Constant)]
+        if any(isinstance(p.value, str) and "\n" not in p.value and LOCALHOST_URL.search(p.value) for p in parts):  # multi-line: code or docs as text
+            found.append(("IMPORTANT", node.lineno, "[Localhost] 網址寫成 localhost；改寫 http://127.0.0.1:<port>（localhost 可能解析成 IPv6，連到別的服務）。"))
     return found

@@ -490,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"❌ {exc}")
             return 1
         print(t('finish.tagged', ROOT, tag=tag))
-    print("🎉 專案可以交付 / 封存。" if ok else "⏳ 尚未完成，請依 ❌ 項目處理。")
+    print(t("finish.ready", ROOT) if ok else t("finish.not_ready", ROOT))
     return 0 if ok else 1
 
 

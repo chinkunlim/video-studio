@@ -488,9 +488,8 @@ def print_agent_report(as_json: bool) -> int:
         print(json.dumps(report, ensure_ascii=False, default=str))
         return 0
     print(t('doctor.agent_env', ROOT, name=ROOT.name))
-    print(f"  每次對話常駐：約 {report['always_loaded_chars']} 字（AGENTS.md {report['agents_md_chars']}＋專案 skill "
-          f"{report['project_skill_chars']}＋全域 skill {report['global_skill_chars']}，全域 {report['global_skill_count']} 個）")
-    print(f"  MCP server：{len(report['mcp_servers'])} 個" + (f"（{', '.join(report['mcp_servers'])}）" if report["mcp_servers"] else ""))
+    print(t('doctor.always_loaded', ROOT, always_loaded_chars=report['always_loaded_chars'], agents_md_chars=report['agents_md_chars'], project_skill_chars=report['project_skill_chars'], global_skill_chars=report['global_skill_chars'], global_skill_count=report['global_skill_count']))
+    print(t("doctor.mcp_servers", ROOT, count=len(report["mcp_servers"]), names=f"（{', '.join(report['mcp_servers'])}）" if report["mcp_servers"] else ""))
     for line in report["duplicate_hooks"]:
         print(f"  ⚠️ {line}")
     for link in report["broken_links"]:

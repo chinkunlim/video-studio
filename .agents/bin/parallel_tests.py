@@ -25,6 +25,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))  # framework library (messages)
+from messages import t  # noqa: E402
 
 logger = logging.getLogger(__name__)
 RAN_RE = re.compile(r"^Ran (\d+) tests? in", re.M)
@@ -126,7 +128,7 @@ def run_all(found: list[str], jobs: int, cwd: Path) -> list[UnitResult]:
         for future in as_completed(futures):
             results.append(future.result())
             if time.monotonic() - last >= 30:
-                print(f"⏳ 測試進行中：{len(results)}/{len(found)} 組完成", flush=True)
+                print(t('tests.progress', results_count=len(results), found_count=len(found)), flush=True)
                 last = time.monotonic()
     return results
 
@@ -157,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     results = run_all(found, jobs, cwd)
     failed = [r for r in results if r.code != 0]
     for result in failed:
-        print(f"\n===== ❌ {result.unit}（{result.seconds:.0f} 秒）=====\n{result.output[-4000:].rstrip()}")
+        print(t('tests.unit_failed', unit=result.unit, seconds=result.seconds, output=result.output[-4000:].rstrip()))
     ran, skipped = sum(r.ran for r in results), sum(r.skipped for r in results)
     print(f"\nRan {ran} tests in {time.monotonic() - started:.1f}s ({len(found)} classes, {jobs} jobs)")
     print("OK" + (f" (skipped={skipped})" if skipped else "") if not failed else f"FAILED ({len(failed)} classes failed)")

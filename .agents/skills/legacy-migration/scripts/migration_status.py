@@ -49,6 +49,24 @@ TEMPLATE_MARKERS = {
 }
 
 
+def tr(key: str, **values: object) -> str:
+    """A framework message in the project's language (SPEC-017, ROADMAP R-10).
+
+    Args:
+        key: Message key in `.agents/lib/messages.py`.
+        **values: Values for the message's fields.
+
+    Returns:
+        The message text (run from the project root, so its language setting applies).
+    """
+    lib = str(framework_lib(Path.cwd()))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import messages  # type: ignore
+
+    return str(messages.t(key, Path.cwd(), **values))
+
+
 def framework_lib(root: Path) -> Path:
     """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
 
@@ -195,7 +213,7 @@ def switch_to_develop() -> int:
         Process exit code (0 on success, 0 with a note when already in develop mode).
     """
     if is_develop_mode():
-        print("ℹ️ 已經是開發模式。")
+        print(tr('migration.already_dev'))
         return 0
     toml = ROOT / ".agents" / "project.toml"
     text = re.sub(r"^forbidden_imports = .*$", lambda _m: f'forbidden_imports = ["{FLASK_RULE}"]', project_toml_text(), flags=re.M)
@@ -208,7 +226,7 @@ def switch_to_develop() -> int:
         "改寫步驟與對照表：[`FLASK_TO_FASTAPI.md`](../../.agents/skills/legacy-migration/FLASK_TO_FASTAPI.md)。\n"
     )
     PLAN.write_text(PLAN.read_text(encoding="utf-8").rstrip() + "\n" + section, encoding="utf-8")
-    print("✅ 已切換為開發模式：Flask 列為禁止 import，已建立改寫任務卡，MIGRATION.md 已加上步驟。")
+    print(tr('migration.dev_mode'))
     return 0
 
 
@@ -216,12 +234,12 @@ def print_status() -> None:
     """Print migration progress."""
     files = legacy_files()
     done, remaining = checklist_counts()
-    print(f"📦 legacy/ 剩 {len(files)} 個檔案；MIGRATION.md 清單 ☑ {done} / ☐ {remaining}")
+    print(tr('migration.status', files_count=len(files), done=done, remaining=remaining))
     for t in migration_tasks():
         print(f"  {t['id']:<9} {t.get('status', ''):<12} {t.get('agent') or '-':<14} {t.get('title', '')}")
     nxt = next((t for t in migration_tasks() if t.get("status") != "done"), None)
     if nxt:
-        print(f"👉 下一批：agentctl task claim {nxt['id']} --agent <名字>（步驟見 .agents/skills/legacy-migration/SKILL.md）")
+        print(tr('migration.next_batch', id=nxt['id']))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -238,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--develop", action="store_true", help="切換為開發模式（Flask 全部改寫成 FastAPI）")
     args = parser.parse_args(argv)
     if not PLAN.exists():
-        print("ℹ️ 這個專案沒有 docs/migration/MIGRATION.md（不是遷移專案）。")
+        print(tr('migration.not_migration'))
         return 0
     if args.develop:
         return switch_to_develop()
@@ -246,11 +264,11 @@ def main(argv: list[str] | None = None) -> int:
     if not args.verify:
         return 0
     results = verify()
-    print("\n🧾 遷移完成驗收")
+    print(tr('migration.acceptance'))
     for passed, desc in results:
         print(f"  {'✅' if passed else '❌'} {desc}")
     ok = all(p for p, _ in results)
-    print("🎉 遷移完成，整個專案符合新規範。" if ok else "⏳ 尚未完成，請依 ❌ 項目處理。")
+    print(tr("migration.done") if ok else tr("finish.not_ready"))
     return 0 if ok else 1
 
 

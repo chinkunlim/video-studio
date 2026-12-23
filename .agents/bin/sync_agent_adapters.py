@@ -441,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
         apply = args.yes and not args.dry_run
         found = prune_retired(ROOT, apply)
         verb = "已刪除" if apply else "可刪除（確認後加 --yes）"
-        print("\n".join(f"🗑️ {verb}：{rel}" for rel in found) or "✅ 沒有不再支援的入口檔")
+        print("\n".join(f"🗑️ {verb}：{rel}" for rel in found) or t("sync.no_retired", ROOT))
     return 0
 
 

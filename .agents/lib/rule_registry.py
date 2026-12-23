@@ -75,6 +75,9 @@ CHECKS: dict[str, tuple[str, str]] = {
     "review_guard:static_cache": ("RULE-WEB-009", "改用 NoCacheStaticFiles（Cache-Control: no-cache）提供靜態檔"),
     "review_guard:frozen": ("RULE-CODE-026", "domain 的 dataclass 加 frozen=True；要改值就產生新物件（dataclasses.replace）"),
     "review_guard:elif_chain": ("RULE-CODE-021", "把分派改成註冊表（dict：值 → 函式）或介面擴充，新增選項不必改主流程"),
+    "review_guard:localhost": ("RULE-ENV-033", "網址改寫 http://127.0.0.1:<port>"),
+    "review_guard:cdn_asset": ("RULE-UI-004", "用 pnpm 鎖版安裝字型與 JS 函式庫，複製到 web/vendor/ 後改用本機路徑"),
+    "review_guard:graph_ignore": ("RULE-ARCH-013", "在 .graphifyignore 加上 vendor/（或 web/vendor/）、node_modules/、site-packages/、.venv/"),
     "check:typecheck": ("RULE-CODE-002", "補上參數與回傳值的型別註記，執行 [commands] typecheck（mypy --strict）"),
     "ruff:except": ("RULE-CODE-032", "捕捉具體的例外，記 WARNING／ERROR 後上拋或回傳明確失敗，不要 except: pass"),
     "ruff:print": ("RULE-CODE-004", "改用模組 logger；只有 entrypoints 可以 print"),
@@ -103,6 +106,7 @@ PREFIX_TO_CHECK: dict[str, str] = {
     "[Inherit]": "review_guard:inheritance", "[McpStdout]": "review_guard:mcp_stdout", "[LockNetwork]": "review_guard:lock_network",
     "[OrmImport]": "review_guard:orm_import", "[WebInServices]": "review_guard:web_in_services", "[StaticCache]": "review_guard:static_cache",
     "[Frozen]": "review_guard:frozen", "[ElifChain]": "review_guard:elif_chain",
+    "[Localhost]": "review_guard:localhost", "[CdnAsset]": "review_guard:cdn_asset", "[GraphIgnore]": "review_guard:graph_ignore",
 }
 
 

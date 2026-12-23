@@ -27,6 +27,7 @@ import time
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 import netcheck  # noqa: E402  (SPEC-010 R15)
 
 logger = logging.getLogger(__name__)
@@ -95,8 +96,7 @@ def print_runs(runs: list[dict], state: str) -> None:
     for r in runs:
         mark = icons.get(r.get("conclusion") or "", "⏳")
         print(f"  {mark} {r.get('name')}：{r.get('conclusion') or r.get('status')}  {r.get('url')}")
-    print({"success": "✅ CI 通過", "failure": "❌ CI 失敗：打開上面的網址看失敗的 job", "pending": "⏳ CI 還在跑",
-           "none": "ℹ️ 這個 commit 還沒有 CI 紀錄（推送了嗎？）"}[state])
+    print(t(f"ci.state_{state}", ROOT))
 
 
 def wait_for(root: Path, sha: str, timeout: int, interval: int) -> tuple[list[dict] | None, str]:
@@ -141,12 +141,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="輸出 JSON")
     args = parser.parse_args(argv)
     if not shutil.which("gh"):
-        print("❌ 需要 GitHub CLI：brew install gh，再 gh auth login")
+        print(t('ci.need_gh', ROOT))
         return 1
     sha = head_sha(ROOT)
     runs, state = wait_for(ROOT, sha, args.timeout, args.interval) if args.wait else (fetch_runs(ROOT, sha), "")
     if runs is None:
-        print("⚠️ 讀不到 CI 狀態（網路逾時、gh 沒有登入或沒有 GitHub remote）：這不代表 CI 失敗，稍後再執行 `agentctl ci --wait`")
+        print(t('ci.unreadable', ROOT))
         return UNKNOWN
     state = state or verdict(runs)
     if args.json:

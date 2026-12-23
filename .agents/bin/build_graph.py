@@ -33,6 +33,7 @@ from pathlib import Path
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 
 from project_config import detect_layer, layer_names_top_down, layer_rank, load_config, source_dirs  # noqa: E402
 
@@ -325,12 +326,12 @@ def main() -> int:
 
     if violations and config.get("project", {}).get("scale") == "feature":  # layering is a module-level duty (SPEC-003 R0.3)
         print("\n".join("⚠️ " + v.removeprefix("❌ ") for v in violations))
-        print("⚠️ feature 級專案的分層違規只列為建議；升到 module 級後會擋下（agentctl scale set module）。")
+        print(t('graph.feature_layers', ROOT))
         return 0
     if violations:
         print("\n".join(violations), file=sys.stderr)
         return 1
-    print(f"✅ 知識圖譜已更新：{len(modules)} 個模組、{len(edges)} 條依賴邊")
+    print(t('graph.updated', ROOT, modules_count=len(modules), edges_count=len(edges)))
     return 0
 
 

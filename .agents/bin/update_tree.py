@@ -26,6 +26,7 @@ from pathlib import Path
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 
 from project_config import load_config  # noqa: E402
 from tree_annotations import ANNOTATIONS, IGNORE_NAMES  # noqa: E402
@@ -212,9 +213,9 @@ def main() -> int:
     summary = build_tree_markdown(int(config["tree"]["agents_md_depth"]), annotations, dirs_only=True, title=title)
     changed = sync_agents_md(summary, check_only) or changed
     if check_only and changed:
-        print("❌ 目錄樹尚未同步，請執行：python3 scripts/agentctl.py tree", file=sys.stderr)
+        print(t('tree.stale', ROOT), file=sys.stderr)
         return 1
-    print("✅ 目錄樹已同步 (PROJECT_TREE.md 完整樹 / AGENTS.md 摘要樹)")
+    print(t('tree.synced', ROOT))
     return 0
 
 

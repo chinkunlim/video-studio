@@ -483,8 +483,8 @@ def main(argv: list[str] | None = None) -> int:
     retired = getattr(installer, "RETIRED_SKILLS", {})
     plan["removed"] = [r for r in plan["removed"] if not any(r.startswith(f".agents/skills/{n}/") for n in retired)]
 
-    print(f"📦 框架 v{lock.get('framework_version', '?')} ➔ v{version}（skills: {', '.join(skills)}）"
-          + ("；external 模式：不寫 .agents/bin、.agents/lib，下次執行時取得新版本" if external else ""))
+    print(t("update.header", ROOT, old=lock.get("framework_version", "?"), new=version, skills=", ".join(skills),
+            external=t("update.external_note", ROOT) if external else ""))
     print_plan(plan)
     drift = installer.detect_framework_drift(ROOT, template_dir)
     if drift:
@@ -505,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
     current = apply_plan(plan, mapping, installer)
     merged, still = merge_conflicts(plan["conflict"], mapping, template_dir, str(lock.get("template_commit", "")))
     if merged:  # ADR-012 option C: the project's edits and the template's changes, merged
-        print(f"🔀 自動合併 {len(merged)} 個專案改過的框架檔：{', '.join(merged[:8])}" + ("；其餘留 *.template 請手動合併" if still else ""))
+        print(t("update.merged", ROOT, count=len(merged), files=", ".join(merged[:8]), rest=t("update.merge_rest", ROOT) if still else ""))
     for message in (retire_skills(ROOT, lock.get("files", {}), retired, installer.sha256_of, dry_run=False)
                     + retire_files(ROOT, lock.get("files", {}), plan["removed"], installer.sha256_of, dry_run=False)
                     + migrate_agents_md(ROOT, template_dir, old_version, dry_run=False)  # before `sync` regenerates CLAUDE.md

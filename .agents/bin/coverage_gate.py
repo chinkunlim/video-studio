@@ -22,6 +22,7 @@ import sys
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 
 from project_config import load_config  # noqa: E402
 
@@ -90,14 +91,14 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     path = Path(args[0] if args else "coverage.json")
     if not path.is_file():
-        print(f"❌ 找不到 {path}：先執行 `uv run --with coverage coverage json -q -o {path}`")
+        print(t('coverage.no_report', ROOT, path=path, output=path))
         return 1
     results = evaluate(json.loads(path.read_text(encoding="utf-8")), load_config(ROOT).get("testing", {}))
     for ok, message in results:
         print(f"{'✅' if ok else '❌'} {message}")
     failed = [m for ok, m in results if not ok]
     if failed:
-        print("修正：補上測試讓覆蓋率回到下限以上；下限在 .agents/project.toml 的 [testing]。")
+        print(t('coverage.fix', ROOT))
     logger.info("coverage gate failed=%d", len(failed))
     return 1 if failed else 0
 

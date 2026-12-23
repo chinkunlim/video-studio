@@ -32,6 +32,7 @@ import sys
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -156,8 +157,8 @@ def render_audit_report(
         st = agent_stats.setdefault(ag, {"commits": 0, "files_touched": 0, "tasks": 0})
         st["commits"] += 1
         st["files_touched"] += len(c["files"])
-    for t in tasks:
-        ag = t.get("agent") or "unassigned"
+    for task in tasks:
+        ag = task.get("agent") or "unassigned"
         st = agent_stats.setdefault(ag, {"commits": 0, "files_touched": 0, "tasks": 0})
         st["tasks"] += 1
 
@@ -168,14 +169,14 @@ def render_audit_report(
 
     # 2. Task & Handoff Ledger
     task_rows = []
-    for t in tasks:
+    for task in tasks:
         hist_str = " ➔ ".join(
-            f"{h.get('action')}({h.get('agent') or h.get('from_agent', '-')})" for h in t.get("history", [])
+            f"{h.get('action')}({h.get('agent') or h.get('from_agent', '-')})" for h in task.get("history", [])
         ) or "-"
         task_rows.append(
-            f"| **{t['id']}** | {md_cell(t.get('title', ''))} | `{t.get('status', '')}` | `{t.get('agent') or '-'}` | "
-            f"`{t.get('handed_off_to') or '-'}` | {md_cell(t.get('done_items') or t.get('summary') or '-')} | "
-            f"{md_cell(t.get('todo_items') or '-')} | {hist_str} |"
+            f"| **{task['id']}** | {md_cell(task.get('title', ''))} | `{task.get('status', '')}` | `{task.get('agent') or '-'}` | "
+            f"`{task.get('handed_off_to') or '-'}` | {md_cell(task.get('done_items') or task.get('summary') or '-')} | "
+            f"{md_cell(task.get('todo_items') or '-')} | {hist_str} |"
         )
     if not task_rows:
         task_rows = ["| (無任務紀錄) | - | - | - | - | - | - | - |"]
@@ -251,10 +252,7 @@ def main() -> int:
     if not (args.agent or args.file or args.task):
         REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
         REPORT_FILE.write_text(report_md, encoding="utf-8")
-        print(
-            f"✅ 已更新全鏈路審計報告 `{REPORT_FILE.relative_to(ROOT)}` "
-            f"(共 {len(commits)} 筆 Commits、{len(tasks)} 張任務卡)"
-        )
+        print(t('audit.report_updated', ROOT, path=REPORT_FILE.relative_to(ROOT), commits_count=len(commits), tasks_count=len(tasks)))
     else:
         print(report_md)
 
@@ -264,7 +262,7 @@ def main() -> int:
             if c["agent"] in ("unattributed-agent", "") and not c["subject"].startswith("chore(init):")
         ]
         if unattributed:
-            print(f"⚠️ 發現 {len(unattributed)} 筆未標註特定 Agent 名稱的 Commit：", file=sys.stderr)
+            print(t('audit.unattributed', ROOT, unattributed_count=len(unattributed)), file=sys.stderr)
             for c in unattributed:
                 print(f"  - [{c['sha']}] {c['subject']}", file=sys.stderr)
             return 1

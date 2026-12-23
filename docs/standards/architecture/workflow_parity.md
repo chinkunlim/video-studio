@@ -7,7 +7,7 @@
 
 - **RULE-ARCH-011**：討論架構、變更管線或重構流程時，畫出從使用者起點到最終產出的端到端 Mermaid 流程圖，不省略中間步驟。[人工]
 - **RULE-ARCH-012**：流程圖與程式碼雙向核對；不一致時列出差異，並說明應以流程圖為準改程式，或以程式限制為準改流程圖，附技術原因。[人工]
-- **RULE-ARCH-013**：graphify 圖譜排除 `vendor/`、`node_modules/`、`site-packages/`、`.venv/` 與第三方壓縮檔，只反映專案本體。[人工]
+- **RULE-ARCH-013**：graphify 圖譜排除 `vendor/`、`node_modules/`、`site-packages/`、`.venv/` 與第三方壓縮檔，只反映專案本體。[檢查：review_guard:graph_ignore]
 
 ---
 

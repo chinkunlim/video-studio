@@ -23,6 +23,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))  # framework library (messages)
+from messages import t  # noqa: E402
 
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
@@ -78,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--all", action="store_true", help="也列出每個專案都有的框架檔案")
     args = parser.parse_args(argv)
     if not (ROOT / "src" / "project_template" / "services" / "scaffold.py").is_file():
-        print("❌ probe 只能在母版使用（這個專案沒有 src/project_template）", file=sys.stderr)
+        print(t('probe.template_only', ROOT), file=sys.stderr)
         return 1
     base = Path(tempfile.mkdtemp(prefix="agentctl-probe-"))
     target = base / "probe"
@@ -87,8 +89,8 @@ def main(argv: list[str] | None = None) -> int:
         scaffold(target, args.stack, addons)
         files = project_files(target, args.all)
         print("\n".join(files))
-        print(f"📦 probe（{args.stack}{' + ' + ', '.join(addons) if addons else ''}）：{len(files)} 個檔案"
-              + (f"，保留在 {target}" if args.keep else "，已刪除"))
+        kept = t("probe.kept", ROOT, target=target) if args.keep else t("probe.deleted", ROOT)
+        print(t("probe.summary", ROOT, stack=args.stack + (" + " + ", ".join(addons) if addons else ""), count=len(files), kept=kept))
     finally:
         if not args.keep:
             shutil.rmtree(base, ignore_errors=True)

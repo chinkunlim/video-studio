@@ -96,9 +96,9 @@ def promote(root: Path, name: str, apply: bool) -> int:
     merge = "、".join(f"{n}（相似度 {s:.0%}）" for n, s in candidates)
     if current + added > limit:
         print(t('skill.too_big', ROOT, name=name, current=current, after=current + added, limit=limit))
-        print(t('skill.merge_hint', ROOT, merge=merge or '（沒有）'))
+        print(t('skill.merge_hint', ROOT, merge=merge or t('common.none_paren', ROOT)))
         return 1
-    print(t('skill.promote_plan', ROOT, name=name, current=current, after=current + added, limit=limit, merge=merge or '（沒有）'))
+    print(t('skill.promote_plan', ROOT, name=name, current=current, after=current + added, limit=limit, merge=merge or t('common.none_paren', ROOT)))
     if not apply:
         print(t('skill.promote_preview', ROOT, name=name))
         return 0
@@ -132,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "promote":
         return promote(ROOT, args.name, args.yes)
     drafts = sorted(p.parent.name for p in (ROOT / DRAFTS).glob("*/SKILL.md"))
-    print("\n".join(f"- {d}" for d in drafts) or "（沒有 skill 草稿）")
+    print("\n".join(f"- {d}" for d in drafts) or t("skill.no_drafts", ROOT))
     return 0
 
 

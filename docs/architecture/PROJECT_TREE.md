@@ -109,6 +109,7 @@ video-studio/
 │   │   │   │   └── checks_and_fixes.md
 │   │   │   ├── scripts/
 │   │   │   │   ├── guard_design.py
+│   │   │   │   ├── guard_project.py
 │   │   │   │   ├── guard_rules.py
 │   │   │   │   ├── guard_security.py
 │   │   │   │   ├── guard_structure.py

@@ -36,6 +36,7 @@ from urllib.parse import unquote
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 
 import records_audit  # noqa: E402
 import scale as sc  # noqa: E402
@@ -311,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.fix:
         fixed = fix_backlinks(ROOT)
         if fixed:
-            print(f"🔗 已補反向連結：{', '.join(fixed)}")
+            print(t('docs_check.backlinks', ROOT, files=', '.join(fixed)))
     findings = run(ROOT)
     must = [f for f in findings if f.level == "must"]
     if args.json:
@@ -319,8 +320,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 1 if must else 0
     for f in findings:
-        print(f"{'❌ 必須修' if f.level == 'must' else 'ℹ️ 建議補'} [RULE-DOCS-010] {f.kind}：{f.path} — {f.message}")
-    print(f"{'✅' if not must else '❌'} 文件聯動：{len(must)} 項必須修、{len(findings) - len(must)} 項建議補")
+        print(t('docs_check.finding', ROOT, level=t('docs_check.must', ROOT) if f.level == 'must' else t('docs_check.suggest', ROOT), kind=f.kind, path=f.path, message=f.message))
+    print(t('docs_check.summary', ROOT, mark='✅' if not must else '❌', must_count=len(must), suggest_count=len(findings) - len(must)))
     return 1 if must else 0
 
 

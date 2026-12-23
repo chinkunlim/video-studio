@@ -28,6 +28,7 @@ import time
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_runner  # noqa: E402
@@ -140,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     if not result["ok"] or args.verbose:
         print(result["output"].rstrip()[-6000:])
     mark = "✅ 測試通過" if result["ok"] else "❌ 測試失敗"
-    print(f"{mark}：{result['reason']}（{result['seconds']} 秒）" + (f"；失敗 {len(result['failed'])} 個" if result["failed"] else ""))
+    failed = t("tests.failed_suffix", ROOT, count=len(result["failed"])) if result["failed"] else ""
+    print(t("tests.result", ROOT, mark=mark, reason=result["reason"], seconds=result["seconds"], failed=failed))
     return 0 if result["ok"] else 1
 
 

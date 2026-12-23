@@ -23,6 +23,8 @@ import sqlite3
 import sys
 import time
 from typing import Any
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))  # framework library (messages)
+from messages import t  # noqa: E402
 
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
@@ -176,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     base = data_dir()
     if base is None:
-        print("❌ 沒有設定 DATA_DIR（.env）；執行 python3 scripts/agentctl.py doctor --fix")
+        print(t('runs.no_data_dir', ROOT))
         return 1
     db, logs = base / "runs" / "runs.db", base / "logs"
     code, message = load(db)

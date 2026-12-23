@@ -720,7 +720,7 @@ def main(argv: list[str] | None = None) -> int:
         print(t('resource.exists', ROOT, paths=', '.join(str(p.relative_to(ROOT)) for p in existing)))
         return 1
     for path in files:
-        print(f"{'（預覽）' if args.dry_run else '✅'} {path.relative_to(ROOT)}")
+        print(f"{t('common.preview', ROOT) if args.dry_run else '✅'} {path.relative_to(ROOT)}")
     if args.dry_run:
         return 0
     with_db = "db" in project.get("addons", [])

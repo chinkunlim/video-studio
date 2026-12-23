@@ -24,6 +24,8 @@ import re
 import subprocess
 import sys
 from typing import Any
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))  # framework library (messages)
+from messages import t  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -621,11 +623,11 @@ def auto_fix(root: Path) -> None:
     Args:
         root: Project root directory.
     """
-    print("\n🚀 正在自動執行修復程序...")
+    print(t('scan.fixing'))
     run_command([sys.executable, str(root / "scripts" / "agentctl.py"), "doctor", "--fix"], root)
     run_command([sys.executable, str(root / "scripts" / "agentctl.py"), "sync"], root)
     run_command([sys.executable, str(root / "scripts" / "agentctl.py"), "tree"], root)
-    print("✅ 自動修復指令已完成。\n")
+    print(t('scan.fixed'))
 
 
 def parse_args() -> argparse.Namespace:

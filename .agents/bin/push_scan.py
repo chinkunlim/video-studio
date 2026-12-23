@@ -45,6 +45,7 @@ from pathlib import Path
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 
 import project_config as pc  # noqa: E402
 import rule_registry  # noqa: E402
@@ -276,8 +277,7 @@ def run_staged() -> int:
     if not block:
         return 0
     print_findings("❌ [PRE-COMMIT BLOCKED] 暫存的變更含秘密或個資（gitleaks，和推送前同一套規則）：", block)
-    print("   修正：把秘密移到 .env 並撤銷外洩的金鑰；確認是誤判才登記在 .gitleaksignore 或該行加 gitleaks:allow。"
-          "[RULE-SEC-001] [RULE-SEC-002]")
+    print(t('push.secret_fix', ROOT))
     return 1
 
 
@@ -329,15 +329,14 @@ def run(ranges: list[list[str]]) -> int:
     if warn:
         print_findings("⚠️  [RULE-SEC-002] 要推送的 commit 含 email（私人 repo 只警告；公開 repo 會擋下）：", warn)
     if not exe:
-        print("ℹ️  沒有安裝 gitleaks，已用內建規則掃描；請執行 `brew bundle --file Brewfile` 安裝。")
+        print(t('push.no_gitleaks', ROOT))
     if not block:
-        print(f"✅ 推送前掃描通過（{len(commits)} 個 commit，{engine}）")
+        print(t('push.scan_ok', ROOT, commits_count=len(commits), engine=engine))
         return 0
     checks = sorted({"pre-push:pii" if f.kind != "secret" else "pre-push:secrets" for f in block})
     rule_registry.log_rule_hits(ROOT, [rule_registry.describe(c)[0] for c in checks], source="pre-push")
     print_findings(f"❌ [PRE-PUSH BLOCKED] 要推送的 commit 含秘密或個資（{engine}）：", block)
-    print("   修正：改寫歷史移除該內容（git rebase -i 或 git commit --amend）並撤銷外洩的金鑰；"
-          "確認是誤判才登記在 .gitleaksignore 或該行加 gitleaks:allow。[RULE-SEC-001] [RULE-SEC-002]")
+    print(t('push.history_fix', ROOT))
     return 1
 
 

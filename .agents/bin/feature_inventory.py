@@ -28,6 +28,7 @@ from pathlib import Path
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 
 from project_config import load_config, source_dirs  # noqa: E402
 
@@ -173,14 +174,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         current = target.read_text(encoding="utf-8") if target.is_file() else ""
         if current != text:
-            print(f"❌ {OUTPUT} 不是最新的：執行 python3 scripts/agentctl.py inventory 後檢討每一項再 commit")
+            print(t('inventory.stale', ROOT, output=OUTPUT))
             return 1
-        print(f"✅ {OUTPUT} 是最新的")
+        print(t('inventory.current', ROOT, output=OUTPUT))
         return 0
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
     logger.info("inventory written: %s", target)
-    print(f"✅ 已寫入 {OUTPUT}")
+    print(t('inventory.written', ROOT, output=OUTPUT))
     return 0
 
 

@@ -67,6 +67,24 @@ test("{name} (TDD RED phase)", () => {{
 SAMPLES = {"json": '{\n  "status": "ok",\n  "sample": true\n}\n', "html": "<html><body>Sample</body></html>\n"}
 
 
+def tr(key: str, **values: object) -> str:
+    """A framework message in the project's language (SPEC-017, ROADMAP R-10).
+
+    Args:
+        key: Message key in `.agents/lib/messages.py`.
+        **values: Values for the message's fields.
+
+    Returns:
+        The message text (run from the project root, so its language setting applies).
+    """
+    lib = str(framework_lib(Path.cwd()))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import messages  # type: ignore
+
+    return str(messages.t(key, Path.cwd(), **values))
+
+
 def framework_lib(root: Path) -> Path:
     """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
 
@@ -174,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.new_test:
         for path in scaffold_tdd_test(root, args.new_test, args.fixture_ext):
             print(f"✅ {path.relative_to(root)}")
-        print("👉 先執行 --verify 確認測試失敗 (RED)，再寫最小實作讓它通過 (GREEN)。")
+        print(tr('tdd.red_first'))
         return 0
     return run_test_suite(root)
 

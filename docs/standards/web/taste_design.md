@@ -7,7 +7,7 @@
 - **RULE-UI-001**：寫任何前端程式碼前先出原型（線框或多版 HTML），經使用者明確確認才開始實作。[人工]
 - **RULE-UI-002**：文字與背景對比通過 WCAG 2.1 AA；按鈕與連結定義 Default、Hover、Active、Focus-visible、Disabled 狀態。[人工]
 - **RULE-UI-003**：`apiFetch` 只在斷線時對 `GET` 自動重試 1 次，`POST`／`PUT`／`PATCH`／`DELETE` 絕不自動重試，並顯示離線提示。[人工]
-- **RULE-UI-004**：外部字型與 JS 函式庫用 `pnpm` 鎖版安裝後複製進 `web/vendor/`，斷網也能用。[人工]
+- **RULE-UI-004**：外部字型與 JS 函式庫用 `pnpm` 鎖版安裝後複製進 `web/vendor/`，斷網也能用。[檢查：review_guard:cdn_asset]
 
 > **互補規範**：底層 HTML / CSS / JS 現代原生 API 選型與 Baseline 相容性，請同步遵循 [`modern_web_guidance.md`](modern_web_guidance.md)。
 

@@ -76,8 +76,8 @@
   },
   "RULE-ARCH-013": {
     "file": "docs/standards/architecture/workflow_parity.md",
-    "manual": true,
-    "len": 87
+    "manual": false,
+    "len": 113
   },
   "RULE-ARCH-020": {
     "file": "docs/standards/architecture/twelve_factor.md",
@@ -776,8 +776,8 @@
   },
   "RULE-ENV-033": {
     "file": "docs/standards/ENVIRONMENT_AND_DEPENDENCIES.md",
-    "manual": true,
-    "len": 103
+    "manual": false,
+    "len": 126
   },
   "RULE-ENV-034": {
     "file": "docs/standards/ENVIRONMENT_AND_DEPENDENCIES.md",
@@ -1026,8 +1026,8 @@
   },
   "RULE-UI-004": {
     "file": "docs/standards/web/taste_design.md",
-    "manual": true,
-    "len": 55
+    "manual": false,
+    "len": 78
   },
   "RULE-UI-010": {
     "file": "docs/standards/web/modern_web_guidance.md",

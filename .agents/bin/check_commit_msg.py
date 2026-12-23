@@ -18,6 +18,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))  # framework library (messages)
+from messages import t  # noqa: E402
 
 logger = logging.getLogger(__name__)
 TEST_RE = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]+\.py$|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$")
@@ -70,10 +72,10 @@ def main(argv: list[str] | None = None) -> int:
     if not removed or message_ok(Path(args[0]).read_text(encoding="utf-8")):
         return 0
     logger.info("blocked test deletion without reason: %s", removed)
-    print("❌ [COMMIT BLOCKED] [RULE-TEST-022] 刪除測試檔要在 commit 訊息寫原因與關聯編號：")
+    print(t('commit_msg.deleted_test'))
     for path in removed:
         print(f"   - {path}")
-    print('   修正：agentctl commit --reason "<為什麼刪>" --refs ISSUE-NNN（或在訊息加 `Reason:` 與 `Refs:` 兩行）')
+    print(t('commit_msg.deleted_test_fix'))
     return 1
 
 

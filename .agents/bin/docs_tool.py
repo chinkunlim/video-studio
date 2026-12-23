@@ -337,13 +337,12 @@ def print_context(report: dict) -> None:
         print(t('context.mcp', ROOT, mcp_chars=report['mcp_chars'], mcp_max_chars=lim.get('mcp_max_chars', 8000)))
     elif lim.get("mcp_measure"):
         print(t('context.mcp_failed', ROOT))
-    print(f"這台電腦的全域 skill：{report.get('global_skill_count', 0)} 個、描述 {report.get('global_skill_chars', 0)} 字"
-          "（每台電腦不同，不算進預算；`agentctl doctor --agents` 看重複與同名）")
+    print(t('context.global_skills', ROOT, global_skill_count=report.get('global_skill_count', 0), global_skill_chars=report.get('global_skill_chars', 0)))
     print(t('context.board', ROOT, board_lines=report['board_lines'], board_max_lines=lim.get('board_max_lines')))
     for hit in report["volatile"]:
         print(t('context.volatile', ROOT, hit=hit))
     print(t('context.modules', ROOT, modules_count=len(report['modules']), modules_chars=sum(report['modules'].values())))
-    print("✅ 在預算內" if report["within_limits"] else "❌ 超過預算")
+    print(t("context.within", ROOT) if report["within_limits"] else t("context.over", ROOT))
 
 
 def print_help(words: str) -> None:
@@ -394,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     opts = parser.parse_args(rest)
     if command == "show":
         text = show(opts.ident, opts.sub, opts.file)
-        print(text or f"❌ 找不到 {opts.ident} {opts.sub}".rstrip())
+        print(text or t("docs.not_found", ROOT, ident=opts.ident, sub=opts.sub).rstrip())
         return 0 if text else 1
     if command == "stats":
         counts = rule_stats()

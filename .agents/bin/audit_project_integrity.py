@@ -21,6 +21,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))  # framework library (messages)
+from messages import t  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -362,7 +364,7 @@ def auto_scaffold_missing(root: Path, findings: dict[str, list[dict[str, str]]])
         ], cwd=root, capture_output=True, text=True, check=False)
         if res.returncode == 0:
             count += 1
-            print(f"   ✨ 已補建 Known Issue 骨架：{issue['lead']}")
+            print(t('integrity.issue_scaffolded', lead=issue['lead']))
 
     for adr in findings["missing_adrs"]:
         slug = re.sub(r"[^a-zA-Z0-9]+", "-", adr["lead"].lower()).strip("-")[:30] or "adr-record"
@@ -376,7 +378,7 @@ def auto_scaffold_missing(root: Path, findings: dict[str, list[dict[str, str]]])
         ], cwd=root, capture_output=True, text=True, check=False)
         if res.returncode == 0:
             count += 1
-            print(f"   ✨ 已補建 ADR 骨架：{adr['lead']}")
+            print(t('integrity.adr_scaffolded', lead=adr['lead']))
 
     return count
 
@@ -411,15 +413,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.fix:
         missing_count = len(findings["missing_issues"]) + len(findings["missing_adrs"])
         if missing_count > 0:
-            print(f"\n🛠️ 正在自動為 {missing_count} 項遺漏項目補建骨架檔案...")
+            print(t('integrity.scaffolding', missing_count=missing_count))
             scaffolded = auto_scaffold_missing(root, findings)
-            print(f"✅ 完成補建 {scaffolded} 份骨架紀錄。請手動檢視並補齊細節。")
+            print(t('integrity.scaffolded', scaffolded=scaffolded))
 
     own = root / ".agents" / "bin" / "docs_check.py"  # document linkage (SPEC-003 R4.4)
     linkage = own if own.is_file() else Path(__file__).resolve().parent / "docs_check.py"  # shared framework (SPEC-009)
     links_ok = True
     if linkage.is_file():
-        print("\n🔗 文件聯動（agentctl docs check）")
+        print(t('integrity.docs_links'))
         links_ok = subprocess.run([sys.executable, str(linkage)], cwd=root, check=False).returncode == 0
     has_missing = bool(findings["missing_issues"] or findings["missing_adrs"]) or not links_ok
     if args.strict and has_missing:
