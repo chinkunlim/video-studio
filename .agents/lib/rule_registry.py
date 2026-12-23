@@ -64,6 +64,10 @@ CHECKS: dict[str, tuple[str, str]] = {
     "review_guard:transaction": ("RULE-WEB-032", "改用 `with session_scope() as session:`；外部呼叫與長運算移到交易外"),
     "review_guard:path_traversal": ("RULE-WEB-010", "檔案路徑先經過 `safe_resolve_under(root, rel)` 再回傳或開啟"),
     "review_guard:log_secret": ("RULE-CODE-006", "log 不記金鑰、token、密碼；只記是否存在或末四碼"),
+    "review_guard:untrusted_html": ("RULE-SEC-040", "文字用 textContent；必須放 HTML 時用 safe.js 的 escHtml／renderUntrusted"),
+    "review_guard:unsafe_exec": ("RULE-SEC-042", "不 eval 動態內容；subprocess 用參數串列不用 shell；SQL 用參數化查詢"),
+    "review_guard:prompt_mix": ("RULE-SEC-044", "system prompt 只放固定指令；外部內容放 user 訊息並用 <document> 之類的標記包住"),
+    "sync:deny": ("RULE-CORE-017", "執行 `python3 scripts/agentctl.py sync` 補上 .claude/settings.json 的框架 deny 清單"),
     "review_guard:timeout": ("RULE-CODE-071", "HTTP 呼叫加 timeout=…，重試與輪詢加次數與總時間上限"),
     "review_guard:offline_test": ("RULE-TEST-001", "單元測試改讀 tests/fixtures/ 的樣本；需要網路的測試移到 tests/e2e/"),
     "review_guard:raises": ("RULE-CODE-003", "在 docstring 加 Raises:，寫明例外型別與觸發條件"),
@@ -107,6 +111,7 @@ PREFIX_TO_CHECK: dict[str, str] = {
     "[OrmImport]": "review_guard:orm_import", "[WebInServices]": "review_guard:web_in_services", "[StaticCache]": "review_guard:static_cache",
     "[Frozen]": "review_guard:frozen", "[ElifChain]": "review_guard:elif_chain",
     "[Localhost]": "review_guard:localhost", "[CdnAsset]": "review_guard:cdn_asset", "[GraphIgnore]": "review_guard:graph_ignore",
+    "[UntrustedHtml]": "review_guard:untrusted_html", "[UnsafeExec]": "review_guard:unsafe_exec", "[PromptMix]": "review_guard:prompt_mix",
 }
 
 

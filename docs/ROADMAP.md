@@ -7,7 +7,8 @@
 
 | 編號 | 類別 | 項目 | 狀態 | 來源 | 備註 |
 |---|---|---|---|---|---|
-| R-01 | 維運 | 更新到 v3.17.0 後 agentctl check 未通過（專案自己的程式）：code-review-guard：🚨 [CRITICAL] src/video_studio/adapters/openwebui_runner.py:L89 ➔ [Config] `adapters` 層不可自己呼叫 load_config()：由 entrypoints 載入後以參數傳入 AppConfig。 [RULE-SEC-006]（共 143 項） | 待辦 | update_all v3.17.0 | |
+| R-01 | 維運 | 更新到 v3.17.0 後 agentctl check 未通過（專案自己的程式）：code-review-guard：🚨 [CRITICAL] src/video_studio/adapters/openwebui_runner.py:L89 ➔ [Config] `adapters` 層不可自己呼叫 load_config()：由 entrypoints 載入後以參數傳入 AppConfig。 [RULE-SEC-006]（共 143 項） | 被取代 | update_all v3.17.0 | 被 R-02 取代（update_all v3.21.0） |
+| R-02 | 維運 | 更新到 v3.21.0 後 agentctl check 未通過（專案自己的程式）：code-review-guard：🚨 [CRITICAL] src/video_studio/adapters/openwebui_runner.py:L89 ➔ [Config] `adapters` 層不可自己呼叫 load_config()：由 entrypoints 載入後以參數傳入 AppConfig。 [RULE-SEC-006]（共 157 項） | 待辦 | update_all v3.21.0 | |
 
 ## 待辦（#NN）
 

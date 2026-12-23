@@ -6,6 +6,7 @@ Purpose:
     `AGENTS.md` and `.agents/project.toml` stay the single source of truth and this
     script writes entry files derived from them (never hand-written rule copies):
       - Claude Code     -> `CLAUDE.md` (imports `@AGENTS.md`) + `.claude/skills` link
+                           + `.claude/settings.json` framework deny list (SPEC-019 R2)
                            + `.claude/settings.json` SessionStart hook (`agentctl status --brief`)
                            + nested `CLAUDE.md` for `[context.paths]` folders
       - Antigravity     -> `GEMINI.md`
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import shutil
@@ -36,9 +38,11 @@ ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AG
 sys.path.insert(0, str(FW / "lib"))
 
 from messages import t  # noqa: E402
+import agent_permissions  # noqa: E402
 import path_rules as path_rules_lib  # noqa: E402
 from project_config import layer_names_top_down, load_config  # noqa: E402
 
+logger = logging.getLogger(__name__)
 SKILLS_BLOCK_RE = re.compile(r"(<!-- SKILLS_START -->\n)[\s\S]*?(\n<!-- SKILLS_END -->)")
 RULES_BLOCK_RE = re.compile(r"<!-- RULES_START -->\n([\s\S]*?)\n?<!-- RULES_END -->")
 LEGACY_RULES_RE = re.compile(r"^## 1\.[\s\S]*?(?=^## (?:2\.5|3)\b)", flags=re.M)
@@ -282,7 +286,8 @@ def sync_adapters(root: Path) -> list[str]:
         written.append(rel)
     update_agents_md(root, skills_md)
     if "claude" in config["agents"].get("adapters", []):
-        written += write_session_hook(root) + write_nested_rules(root, config) + write_claude_mcp(root)
+        written += write_session_hook(root) + write_permissions(root, context["name"])
+        written += write_nested_rules(root, config) + write_claude_mcp(root)
     return written + link_skill_dirs(root, list(config["agents"].get("skill_link_dirs", [])))
 
 
@@ -375,6 +380,39 @@ def write_session_hook(root: Path) -> list[str]:
     hooks["SessionStart"] = [s for s in starts if s not in ours] + [ours[0] if ours else
                              {"matcher": "startup", "hooks": [{"type": "command", "command": BRIEF_COMMAND}]}]
     _add_autosave_hooks(hooks)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return [".claude/settings.json"]
+
+
+def write_permissions(root: Path, project: str) -> list[str]:
+    """Merge the framework deny list into the project's `.claude/settings.json` (SPEC-019 R2, R11).
+
+    Only missing items are added; the user's allow/deny/ask items and other keys stay as they are.
+    A file that is not valid JSON is never overwritten. Allow items the new deny overrides are reported.
+
+    Args:
+        root: Project root directory.
+        project: The project name, filled into `~/.config/<project>/**`.
+
+    Returns:
+        `[".claude/settings.json"]` when the file was changed, else an empty list.
+    """
+    path = root / ".claude" / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except ValueError:
+        logger.warning("settings.json is not valid JSON; deny list skipped")
+        return []
+    if not isinstance(settings, dict) or not isinstance(settings.get("permissions", {}), dict):
+        logger.warning("settings.json has an unexpected shape; deny list skipped")
+        return []
+    added, overridden = agent_permissions.merge_deny(settings, project)
+    for item in overridden:
+        print(t("sync.allow_overridden", ROOT, item=item))
+    if not added:
+        return []
+    print(t("sync.deny_added", ROOT, count=len(added)))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return [".claude/settings.json"]

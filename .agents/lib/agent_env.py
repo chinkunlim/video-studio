@@ -17,6 +17,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import agent_permissions
+from messages import t
+from project_config import load_config
+
 logger = logging.getLogger(__name__)
 
 GLOBAL_SKILL_DIRS = (".claude/skills", ".gemini/config/skills")
@@ -138,6 +142,31 @@ def mcp_servers(root: Path, home: Path) -> list[str]:
     return names
 
 
+def missing_deny_items(root: Path) -> list[str]:
+    """Framework deny items the project's `.claude/settings.json` lacks (SPEC-019 R4).
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        The missing items; empty when complete or when the file cannot be read as JSON
+        (`sync` leaves such a file alone too).
+    """
+    path = root / ".claude" / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except ValueError:
+        logger.warning("settings.json is not valid JSON; deny check skipped")
+        return []
+    if not isinstance(settings, dict):
+        return []
+    try:
+        name = load_config(root)["project"].get("name") or root.name
+    except (OSError, ValueError, KeyError):
+        name = root.name
+    return agent_permissions.missing_deny(settings, name)
+
+
 def agent_report(root: Path, home: Path) -> dict[str, Any]:
     """Everything `doctor --agents` shows.
 
@@ -158,7 +187,10 @@ def agent_report(root: Path, home: Path) -> dict[str, Any]:
     project_chars = sum(s["chars"] for s in mine.values())
     global_chars = sum(g["chars"] for g in others if g["name"] not in mine)
     broken = broken_skill_links(home)
+    missing = missing_deny_items(root)
     fixes = []
+    if missing:
+        fixes.append(t("doctor.missing_deny", root, items="、".join(missing)))
     if broken:
         fixes.append("失效的全域 skill 連結（指向已移除的 skill）：rm " + " ".join(f"'{p}'" for p in broken))
     if hooks:
@@ -178,6 +210,7 @@ def agent_report(root: Path, home: Path) -> dict[str, Any]:
         "linked_skills": [g["name"] for g in linked],
         "broken_links": [str(p) for p in broken],
         "mcp_servers": mcp_servers(root, home),
+        "missing_deny": missing,
         "fixes": fixes,
     }
     logger.info("agent report hooks=%d same_name=%d mcp=%d", len(hooks), len(same_name), len(report["mcp_servers"]))

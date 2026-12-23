@@ -23,6 +23,8 @@ Checks (thresholds come from `.agents/project.toml`):
     - Security (guard_security.py, SPEC-003 R2): hard-coded accounts / passwords / PINs / key-bearing
       URLs ([Credential]); `.env` loaders and `load_config()` outside allowed layers ([Config]);
       `except` that only passes or neither logs nor re-raises ([Except]).
+    - Prompt injection (guard_injection.py, SPEC-019): dynamic content written as HTML ([UntrustedHtml]),
+      dynamic eval/shell/SQL ([UnsafeExec]), dynamic system prompts ([PromptMix]); `guard: allow[Tag] <reason>`.
     - Size: function length, parameter count and nesting depth; file length (`max_file_lines`
       warning, `hard_max_file_lines` CRITICAL — split big files into sub-modules).
     - Project rules: `[project_rules] paired_calls` must appear together; modules listed in
@@ -54,6 +56,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import guard_design  # noqa: E402
+import guard_injection  # noqa: E402  (prompt injection checks, SPEC-019)
 import guard_project  # noqa: E402
 import guard_rules  # noqa: E402
 import guard_security  # noqa: E402  (credential / config / except checks, SPEC-003 R2)
@@ -501,6 +504,8 @@ def audit_python_file(text: str, rel: str, layer: str | None, config: dict) -> l
     extra += guard_rules.network_in_test_issues(tree, rel) if is_test_file(rel) else guard_rules.timeout_issues(tree) + guard_rules.raises_doc_issues(tree)  # R-22
     extra += [] if is_test_file(rel) else guard_design_issues(tree, rel)  # R-24
     extra += [] if is_test_file(rel) else guard_structure_issues(tree, layer, rel)  # R-25, R-26
+    extra += [] if is_test_file(rel) else guard_injection.apply_allow(
+        guard_injection.unsafe_exec_issues(tree) + guard_injection.prompt_mix_issues(tree), text)  # SPEC-019
     issues += [_issue(sev, rel, line, msg) for sev, line, msg in extra]
     has_functions = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(tree))
     if layer and has_functions and logger_required(rel, layer, config) and not python_has_module_logger(tree):
@@ -1101,6 +1106,9 @@ def _audit_single_file(f: Path, text: str, rel: str, layer: str | None, ctx: tup
         issues += markup_header_issues(text, rel, config)
     elif f.suffix in BRACE_LANG_PATTERNS:
         issues += audit_brace_file(text, rel, layer, config)
+    if not is_test_file(rel):  # SPEC-019 R6: JS/TS files and <script> in HTML pages
+        html = guard_injection.apply_allow(guard_injection.untrusted_html_issues(text, rel), text)
+        issues += [_issue(sev, rel, line, msg) for sev, line, msg in html]
     return issues
 
 

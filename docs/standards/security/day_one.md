@@ -19,7 +19,7 @@
 | 2 | `.env`、資料庫、憑證資料夾只有自己能讀（600／700） | ✅（`doctor --fix`） |
 | 3 | 伺服器只聽 127.0.0.1，並檢查 Host | ✅（`--with api`） |
 | 4 | 其他裝置連線要驗證；token 不放網址、不寫進 log | ✅（`ACCESS_MODE`、log 遮蔽） |
-| 5 | AI 產出與外部內容當成不可信資料（`prompt_injection.md`） | 部分（CSP、`safe.js`、MCP `confirm`） |
+| 5 | AI 產出與外部內容當成不可信資料（`prompt_injection.md`） | 部分（CSP、`safe.js`、MCP `confirm`；code-review-guard 的 `[UntrustedHtml]`、`[UnsafeExec]`、`[PromptMix]`；助手的 RULE-CORE-017 與 deny 清單） |
 | 6 | 路徑鎖在資料夾內；匯入的壓縮檔先檢查再解開 | 部分（`safe_resolve_under`） |
 | 7 | 會改資料的動作要確認，並擋跨站請求 | ✅（MCP `confirm`、Origin 檢查） |
 | 8 | 測試不碰真帳號、真網路、真資料 | ✅（測試隔離守衛） |

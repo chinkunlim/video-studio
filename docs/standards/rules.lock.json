@@ -619,6 +619,11 @@
     "manual": false,
     "len": 172
   },
+  "RULE-CORE-017": {
+    "file": "AGENTS.md",
+    "manual": false,
+    "len": 155
+  },
   "RULE-DATA-001": {
     "file": "docs/standards/coding/data_guard.md",
     "manual": true,
@@ -931,8 +936,8 @@
   },
   "RULE-SEC-040": {
     "file": "docs/standards/security/prompt_injection.md",
-    "manual": true,
-    "len": 108
+    "manual": false,
+    "len": 136
   },
   "RULE-SEC-041": {
     "file": "docs/standards/security/prompt_injection.md",
@@ -941,13 +946,23 @@
   },
   "RULE-SEC-042": {
     "file": "docs/standards/security/prompt_injection.md",
-    "manual": true,
-    "len": 61
+    "manual": false,
+    "len": 86
   },
   "RULE-SEC-043": {
     "file": "docs/standards/security/prompt_injection.md",
     "manual": true,
     "len": 136
+  },
+  "RULE-SEC-044": {
+    "file": "docs/standards/security/prompt_injection.md",
+    "manual": false,
+    "len": 179
+  },
+  "RULE-SEC-045": {
+    "file": "docs/standards/security/prompt_injection.md",
+    "manual": true,
+    "len": 155
   },
   "RULE-TEST-001": {
     "file": "docs/standards/testing/virtual_testing.md",

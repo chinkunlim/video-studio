@@ -67,6 +67,7 @@ video-studio/
 │   │   ├── action_pins.py
 │   │   ├── adr_links.py
 │   │   ├── agent_env.py
+│   │   ├── agent_permissions.py
 │   │   ├── agents_md.py
 │   │   ├── changelog_fragments.py
 │   │   ├── collab.py
@@ -109,6 +110,7 @@ video-studio/
 │   │   │   │   └── checks_and_fixes.md
 │   │   │   ├── scripts/
 │   │   │   │   ├── guard_design.py
+│   │   │   │   ├── guard_injection.py
 │   │   │   │   ├── guard_project.py
 │   │   │   │   ├── guard_rules.py
 │   │   │   │   ├── guard_security.py

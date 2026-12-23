@@ -457,6 +457,18 @@ def check_peers() -> list[tuple[str, str]]:
     return [("WARN", f"[RULE-COLLAB-016] {msg}：改成以本專案名稱命名的資料夾或另一個埠號") for msg in peers.collisions(ROOT)]
 
 
+def check_agent_permissions() -> list[tuple[str, str]]:
+    """Warn when `.claude/settings.json` lacks framework deny items (SPEC-019 R4, RULE-CORE-017).
+
+    Returns:
+        One WARN naming the missing items and the fix, or nothing when complete.
+    """
+    import agent_env
+
+    missing = agent_env.missing_deny_items(ROOT)
+    return [("WARN", "[RULE-CORE-017] " + t("doctor.missing_deny", ROOT, items="、".join(missing)))] if missing else []
+
+
 def run_checks(fix: bool) -> list[tuple[str, str]]:
     """Run every check in order.
 
@@ -469,6 +481,7 @@ def run_checks(fix: bool) -> list[tuple[str, str]]:
     return [
         check_python(), *check_git(fix), *check_skill_links(fix), *check_env_file(fix), *check_data_dir(fix),
         *check_toolchain(fix), *check_host_hygiene(), *check_security(fix), *check_peers(),
+        *check_agent_permissions(),
     ]
 
 
