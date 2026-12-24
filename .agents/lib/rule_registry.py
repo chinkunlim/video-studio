@@ -68,6 +68,7 @@ CHECKS: dict[str, tuple[str, str]] = {
     "review_guard:unsafe_exec": ("RULE-SEC-042", "不 eval 動態內容；subprocess 用參數串列不用 shell；SQL 用參數化查詢"),
     "review_guard:prompt_mix": ("RULE-SEC-044", "system prompt 只放固定指令；外部內容放 user 訊息並用 <document> 之類的標記包住"),
     "sync:deny": ("RULE-CORE-017", "執行 `python3 scripts/agentctl.py sync` 補上 .claude/settings.json 的框架 deny 清單"),
+    "guard:bash": ("RULE-CORE-017", "執行 `python3 scripts/agentctl.py sync` 補上 Bash 守門 hook；被擋下的指令照訊息改寫或問使用者（SPEC-021）"),
     "review_guard:timeout": ("RULE-CODE-071", "HTTP 呼叫加 timeout=…，重試與輪詢加次數與總時間上限"),
     "review_guard:offline_test": ("RULE-TEST-001", "單元測試改讀 tests/fixtures/ 的樣本；需要網路的測試移到 tests/e2e/"),
     "review_guard:raises": ("RULE-CODE-003", "在 docstring 加 Raises:，寫明例外型別與觸發條件"),

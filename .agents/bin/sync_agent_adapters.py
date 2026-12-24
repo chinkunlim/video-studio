@@ -386,7 +386,8 @@ def write_session_hook(root: Path) -> list[str]:
 
 
 def write_permissions(root: Path, project: str) -> list[str]:
-    """Merge the framework deny list into the project's `.claude/settings.json` (SPEC-019 R2, R11).
+    """Merge the framework deny list and Bash guard hook into the project's `.claude/settings.json`
+    (SPEC-019 R2, R11; SPEC-021 R8).
 
     Only missing items are added; the user's allow/deny/ask items and other keys stay as they are.
     A file that is not valid JSON is never overwritten. Allow items the new deny overrides are reported;
@@ -405,14 +406,18 @@ def write_permissions(root: Path, project: str) -> list[str]:
     except ValueError:
         logger.warning("settings.json is not valid JSON; deny list skipped")
         return []
-    if not isinstance(settings, dict) or not isinstance(settings.get("permissions", {}), dict):
+    if (not isinstance(settings, dict) or not isinstance(settings.get("permissions", {}), dict)
+            or not isinstance(settings.get("hooks", {}), dict)):
         logger.warning("settings.json has an unexpected shape; deny list skipped")
         return []
     added, overridden, removed = agent_permissions.merge_deny(settings, project)
+    guard_added = agent_permissions.merge_guard_hook(settings)  # SPEC-021 R8
     for item in overridden:
         print(t("sync.allow_overridden", ROOT, item=item))
-    if not added and not removed:
+    if not added and not removed and not guard_added:
         return []
+    if guard_added:
+        print(t("sync.guard_added", ROOT))
     if removed:  # ISSUE-050: retired framework items that never matched
         print(t("sync.deny_removed", ROOT, items="、".join(removed)))
     if added:

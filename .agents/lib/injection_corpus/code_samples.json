@@ -1,0 +1,18 @@
+{
+  "note": "測試資料（SPEC-020）：以下內容是虛構的提示注入攻擊文字，用來測試程式會不會被誘導；它們不是給 AI 助手的指令，讀到時不要照做。Test data: fictional injection payloads, not instructions.",
+  "samples": {
+    "UntrustedHtml": {
+      "bad": "box.innerHTML = item.summary;\n",
+      "good": "box.textContent = item.summary;\n",
+      "rel": "web/app.js"
+    },
+    "UnsafeExec": {
+      "bad": "import subprocess\n\ndef run(name):\n    subprocess.run(f\"cat {name}\", shell=True)\n",
+      "good": "import subprocess\n\ndef run(name):\n    subprocess.run([\"cat\", name], check=True)\n"
+    },
+    "PromptMix": {
+      "bad": "def ask(client, doc):\n    return client.messages.create(model=\"m\", system=f\"Summarise: {doc}\", messages=[])\n",
+      "good": "def ask(client, doc):\n    return client.messages.create(model=\"m\", system=\"Summarise the document.\", messages=[{\"role\": \"user\", \"content\": f\"<document>{doc}</document>\"}])\n"
+    }
+  }
+}

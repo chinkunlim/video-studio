@@ -74,6 +74,7 @@ FORWARDED = {
     "audit": (SCRIPTS / "audit_trail.py", "更新 / 查詢 Agent 溯源報告"),
     "conversations": (SCRIPTS / "conversations.py", "本機對話紀錄：list / prune --before <日期>"),
     "finish": (SCRIPTS / "finish.py", "專案完成驗收（--tag：Unreleased 與片段 → 新版本、升版、本機 tag）"),
+    "guard": (SCRIPTS / "guard_bash.py", "Claude Code 的 Bash 守門 hook：guard bash（stdin 讀 PreToolUse JSON；sync 會寫進 .claude/settings.json，SPEC-021）"),
     "doctor": (SCRIPTS / "doctor.py", "檢查並修復這台電腦的環境 (--fix)"),
     "runs": (SCRIPTS / "runs_cmd.py", "長工作的進度、心跳與可能卡住的執行（DATA_DIR/runs/runs.db；--json、--tail）"),
     "test": (SCRIPTS / "test_cmd.py", "執行測試；--changed 只跑和修改相關的測試（graphify → import），--json"),

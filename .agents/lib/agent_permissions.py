@@ -46,6 +46,43 @@ RETIRED_DENY: tuple[str, ...] = (
 )
 
 
+# SPEC-021: the PreToolUse hook `sync` adds next to the deny list; GUARD_LABEL names it when missing.
+GUARD_COMMAND = 'python3 "$CLAUDE_PROJECT_DIR/scripts/agentctl.py" guard bash'
+GUARD_LABEL = "hooks.PreToolUse: agentctl guard bash"
+
+
+def has_guard_hook(settings: dict) -> bool:
+    """Whether the settings already run the framework Bash guard hook.
+
+    Args:
+        settings: Parsed `.claude/settings.json`.
+
+    Returns:
+        True when some PreToolUse entry runs `GUARD_COMMAND`.
+    """
+    hooks = settings.get("hooks")
+    entries = hooks.get("PreToolUse", []) if isinstance(hooks, dict) else []
+    return any(isinstance(h, dict) and h.get("command") == GUARD_COMMAND
+               for e in entries if isinstance(e, dict) for h in e.get("hooks", []))
+
+
+def merge_guard_hook(settings: dict) -> bool:
+    """Add the framework Bash guard hook once, keeping the user's own hooks (SPEC-021 R8).
+
+    Args:
+        settings: Parsed `.claude/settings.json` (changed in place).
+
+    Returns:
+        True when the hook was added.
+    """
+    if has_guard_hook(settings):
+        return False
+    hooks = settings.setdefault("hooks", {})
+    hooks.setdefault("PreToolUse", []).append({"matcher": "Bash", "hooks": [{"type": "command", "command": GUARD_COMMAND}]})
+    logger.info("merge guard hook added")
+    return True
+
+
 def framework_deny(project: str) -> list[str]:
     """The framework deny items for one project.
 
@@ -90,7 +127,9 @@ def missing_deny(settings: dict, project: str) -> list[str]:
         project: The project name.
 
     Returns:
-        The missing items in their fixed order; empty when complete.
+        The missing items in their fixed order, then `GUARD_LABEL` when the guard hook is missing
+        (SPEC-021 R9); empty when complete.
     """
     deny = settings.get("permissions", {}).get("deny", []) if isinstance(settings.get("permissions"), dict) else []
-    return [item for item in framework_deny(project) if item not in deny]
+    missing = [item for item in framework_deny(project) if item not in deny]
+    return missing if has_guard_hook(settings) else [*missing, GUARD_LABEL]
