@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import Any
 
 logger = logging.getLogger(__name__)
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
@@ -293,6 +294,50 @@ def load_agents_md(template_dir: Path):
     return module
 
 
+def render_agents_md(root: Path, renderer: Any, old: str) -> str:
+    """Render the AGENTS.md the template would create for this project.
+
+    Args:
+        root: Project root directory.
+        renderer: The template's `agents_md` module.
+        old: The project's current AGENTS.md (its description is kept).
+
+    Returns:
+        The rendered Markdown.
+    """
+    project = load_config(root)["project"]
+    languages = [project.get("stack", "generic"), *project.get("addons", [])]
+    if not (root / "docs" / "INTEGRATIONS.md").is_file():  # the `api` sentence links it; old projects lack it (Refs: ISSUE-038)
+        languages = [lang for lang in languages if lang != "api"]
+    return renderer.build_agents_md(project.get("name") or root.name, renderer.description_of(old) or project.get("description", ""), languages)
+
+
+def add_core_rules(root: Path, template_dir: Path, dry_run: bool) -> list[str]:
+    """Add core rules the template gained since the project's new-format AGENTS.md was written (ISSUE-053).
+
+    Args:
+        root: Project root directory.
+        template_dir: Template folder (its `.agents/lib/agents_md.py` renders the rules).
+        dry_run: Only describe what would happen.
+
+    Returns:
+        Messages for the user ([] when nothing is missing, AGENTS.md is missing or in the old format).
+    """
+    path = root / "AGENTS.md"
+    if not path.is_file() or not (template_dir / ".agents" / "lib" / "agents_md.py").is_file():
+        return []
+    renderer = load_agents_md(template_dir)
+    old = path.read_text(encoding="utf-8")
+    if renderer.is_old_format(old) or not hasattr(renderer, "add_missing_core_rules"):
+        return []
+    text, added = renderer.add_missing_core_rules(old, render_agents_md(root, renderer, old))
+    if not added:
+        return []
+    if not dry_run:
+        path.write_text(text, encoding="utf-8")
+    return [t("update.core_rules_would_add" if dry_run else "update.core_rules_added", ROOT, rules="、".join(added))]
+
+
 def migrate_agents_md(root: Path, template_dir: Path, old_version: str, dry_run: bool) -> list[str]:
     """Rewrite an AGENTS.md of the old format (no RULE-CORE ids) in the new one; archive the old file (SPEC-013 R2).
 
@@ -312,11 +357,7 @@ def migrate_agents_md(root: Path, template_dir: Path, old_version: str, dry_run:
     old = path.read_text(encoding="utf-8")
     if not renderer.is_old_format(old):
         return []
-    project = load_config(root)["project"]
-    languages = [project.get("stack", "generic"), *project.get("addons", [])]
-    if not (root / "docs" / "INTEGRATIONS.md").is_file():  # the `api` sentence links it; old projects lack it (Refs: ISSUE-038)
-        languages = [lang for lang in languages if lang != "api"]
-    new = renderer.build_agents_md(project.get("name") or root.name, renderer.description_of(old) or project.get("description", ""), languages)
+    new = render_agents_md(root, renderer, old)
     archive = f".agents/retired/AGENTS.v{old_version}.md"
     if not dry_run:
         (root / archive).parent.mkdir(parents=True, exist_ok=True)
@@ -498,6 +539,7 @@ def main(argv: list[str] | None = None) -> int:
         for message in (retire_skills(ROOT, lock.get("files", {}), retired, installer.sha256_of, dry_run=True)
                         + retire_files(ROOT, lock.get("files", {}), plan["removed"], installer.sha256_of, dry_run=True)
                         + migrate_agents_md(ROOT, template_dir, old_version, dry_run=True)
+                        + add_core_rules(ROOT, template_dir, dry_run=True)
                         + action_pins.refresh(ROOT, template_dir, dry_run=True)):
             print(message)
         toml = ROOT / ".agents" / "project.toml"
@@ -511,6 +553,7 @@ def main(argv: list[str] | None = None) -> int:
     for message in (retire_skills(ROOT, lock.get("files", {}), retired, installer.sha256_of, dry_run=False)
                     + retire_files(ROOT, lock.get("files", {}), plan["removed"], installer.sha256_of, dry_run=False)
                     + migrate_agents_md(ROOT, template_dir, old_version, dry_run=False)  # before `sync` regenerates CLAUDE.md
+                    + add_core_rules(ROOT, template_dir, dry_run=False)  # ISSUE-053: new rules reach new-format files too
                     + action_pins.refresh(ROOT, template_dir, dry_run=False)):
         print(message)
     kept = {rel: h for rel, h in lock.get("files", {}).items() if rel in still}

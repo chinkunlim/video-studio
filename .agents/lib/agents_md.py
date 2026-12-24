@@ -96,6 +96,39 @@ def build_agents_md(project_name: str, description: str, languages: list[str] | 
     )
 
 
+CORE_RULE_RE = re.compile(r"^- \*\*(RULE-CORE-\d{3})\*\*", re.M)
+
+
+def add_missing_core_rules(old: str, new: str) -> tuple[str, list[str]]:
+    """Add the template's core rules that a new-format AGENTS.md lacks (ISSUE-053).
+
+    Lines already in the project are never changed (the project may have reworded them); each missing
+    rule line from `new` is inserted, in the template's order, after the project's last RULE-CORE line.
+
+    Args:
+        old: The project's AGENTS.md.
+        new: The AGENTS.md the template would render for this project.
+
+    Returns:
+        `(text, added ids)`; the text is unchanged and the list empty when nothing is missing or the
+        project has no RULE-CORE lines to place them after.
+    """
+    present = set(CORE_RULE_RE.findall(old))
+    found = list(CORE_RULE_RE.finditer(old))
+    if not found:
+        return old, []
+    last = found[-1]
+    missing = [(m.group(1), new[m.start():new.find("\n", m.start())]) for m in CORE_RULE_RE.finditer(new)
+               if m.group(1) not in present]
+    if not missing:
+        return old, []
+    end = old.find("\n", last.start())
+    end = len(old) if end < 0 else end
+    block = "".join("\n" + line for _, line in missing)
+    logger.info("add core rules %s", [rid for rid, _ in missing])
+    return old[:end] + block + old[end:], [rid for rid, _ in missing]
+
+
 def is_old_format(text: str) -> bool:
     """Tell whether an AGENTS.md predates the RULE-CORE ids (v3.6 and before).
 
