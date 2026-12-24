@@ -72,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if verdict.decision == "ask":
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                     "permissionDecisionReason": t(verdict.reason, ROOT)}},
+                                                     "permissionDecisionReason": t(verdict.reason, ROOT, fragment=verdict.fragment)}},
                              ensure_ascii=False))
         return 0
     except Exception:  # noqa: BLE001  ADR-016: a broken hook lets the call through

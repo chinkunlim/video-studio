@@ -180,6 +180,27 @@ def collect_changes(prefixes: list[str]) -> list[tuple[str, str]]:
     return [c for c in changes if in_scope(c[1], prefixes)] if prefixes else changes
 
 
+def print_left_out(changes: list[tuple[str, str]]) -> list[str]:
+    """Warn about changed files that a commit limited by `--task` / `--paths` does not include (ISSUE-057).
+
+    A task card's paths are written when the task starts; files added later are easy to miss, and the
+    commit then looks complete but leaves the repository broken at that point.
+
+    Args:
+        changes: The changes this commit includes.
+
+    Returns:
+        The changed paths left out (also printed, at most 15 by name).
+    """
+    included = {path for _, path in changes}
+    left = [path for _, path in git_changed_files(ROOT)
+            if path not in included and not _bookkeeping(path) and not path.startswith("docs/history/")]  # autosaves
+    if left:
+        shown = "、".join(left[:15]) + (f"…（共 {len(left)} 個）" if len(left) > 15 else "")
+        print(messages.t("commit.left_out", ROOT, count=len(left), files=shown))
+    return left
+
+
 def scan_secrets_in_diff(diff_text: str) -> list[str]:
     """Find likely credentials on added lines of a unified diff.
 
@@ -754,6 +775,8 @@ def main(argv: list[str] | None = None) -> int:
     changes = collect_changes(prefixes)
     if not changes:
         return _handle_no_changes(args, config, threshold)
+    if prefixes:  # ISSUE-057: say which changed files this limited commit leaves out
+        print_left_out(changes)
 
     plan = build_plan(args, config, changes)
     if not prefixes and not args.force_all and foreign_files_block(plan.agent, changes):
