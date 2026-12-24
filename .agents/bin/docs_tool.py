@@ -99,6 +99,9 @@ INTENTS: list[tuple[str, str]] = [
 ]
 
 
+COMMON_INTENTS = ("開工", "檢查一下", "存檔、commit", "推上去", "發版並更新", "收工")
+
+
 def find_one(folder: Path, number: str) -> Path | None:
     """Find `NNN-*.md` in a folder.
 
@@ -357,6 +360,13 @@ def print_help(words: str) -> None:
     """
     extra = [(str(i.get("words", "")), str(i.get("command", ""))) for i in load_config(ROOT).get("help", {}).get("intents", [])]
     table = INTENTS + extra
+    if not words:  # the few intents used every day first (third review: 26 commands, 5-6 daily intents)
+        print(t("docs.help_common", ROOT))
+        for phrase in COMMON_INTENTS:
+            row = next((r for r in table if phrase in r[0]), None)
+            if row:
+                print(f"  「{row[0]}」 → {row[1]}")
+        print(t("docs.help_all", ROOT))
     rows = [r for r in table if not words or phrase_matches(words, r)]
     if words and not rows:  # ISSUE-060: say so, and show only the closest rows instead of the whole table
         print(t("docs.help_no_match", ROOT, words=words))

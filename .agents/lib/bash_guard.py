@@ -256,6 +256,32 @@ def _wide_delete(name: str, args: list[str]) -> bool:
     return recursive and any(a.rstrip("/*") in WIDE_TARGETS or a in ("*", "/*", "~/*") for a in args if not a.startswith("-"))
 
 
+def _push_consent(words: list[str], argv: list[str]) -> bool:
+    """Whether a command pushes, or grants push consent, so the user must confirm it (ADR-017).
+
+    Args:
+        words: The simple command as written (assignments included).
+        argv: The same command after `normalize()`.
+
+    Returns:
+        True for `git push`, any `ALLOW_PUSH=…`, and agentctl's pushing commands (`release push|ship --yes`,
+        `commit --push`, `closeout`).
+    """
+    if any(word.startswith("ALLOW_PUSH=") for word in words):
+        return True
+    name, args = argv[0], argv[1:]
+    if name == "git":
+        rest = _git_parts(args)[1]
+        return rest[:1] == ["push"]
+    if not (PYTHON_RE.fullmatch(name) and any(a.endswith("agentctl.py") for a in args[:1])):
+        return False
+    sub = args[1:]
+    if sub[:2] in (["release", "push"], ["release", "ship"]):
+        return "--yes" in sub
+    moves_secrets = sub[:2] == ["secrets", "move"] and "--yes" in sub  # ADR-018: the user's own secrets
+    return (sub[:1] == ["commit"] and "--push" in sub) or sub[:1] == ["closeout"] or moves_secrets
+
+
 def judge_words(words: list[str]) -> Verdict:
     """Decide one simple command.
 
@@ -280,7 +306,11 @@ def judge_words(words: list[str]) -> Verdict:
     if _installer(name, args):
         return Verdict("block", "RULE-CORE-008", "guard.blocked_install", fragment)
     if name == "git":
-        return _git_verdict(args, fragment)
+        verdict = _git_verdict(args, fragment)
+        if verdict.decision != "pass":
+            return verdict
+    if _push_consent(words, argv):  # ADR-017: the user confirms in Claude Code's dialog, not the agent
+        return Verdict("ask", "RULE-CORE-010", "guard.ask_push", fragment)
     if _wide_delete(name, args):
         return Verdict("ask", "", "guard.ask_destructive", fragment)
     return PASS

@@ -566,7 +566,7 @@ def commit_and_report(root: Path, agent: str, model: str, paths: list[str] | Non
 
 
 def save_history(root: Path, agent: str, summary: str, name: str) -> Path | None:
-    """Put the closeout summary in `docs/history/` (tracked) and forget the WIP snapshot (SPEC-011 R13).
+    """Put the closeout summary in `docs/history/` (local only, ADR-022) and forget the WIP snapshot (SPEC-011 R13).
 
     Args:
         root: Project root directory.

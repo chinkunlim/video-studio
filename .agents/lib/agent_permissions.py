@@ -11,6 +11,7 @@ Purpose:
 from __future__ import annotations
 
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,8 @@ RETIRED_DENY: tuple[str, ...] = (
 # SPEC-021: the PreToolUse hook `sync` adds next to the deny list; GUARD_LABEL names it when missing.
 GUARD_COMMAND = 'python3 "$CLAUDE_PROJECT_DIR/scripts/agentctl.py" guard bash'
 GUARD_LABEL = "hooks.PreToolUse: agentctl guard bash"
+MCP_GUARD_COMMAND = 'python3 "$CLAUDE_PROJECT_DIR/scripts/agentctl.py" guard mcp'  # ADR-017: confirm=true asks
+MCP_GUARD_LABEL = "hooks.PreToolUse: agentctl guard mcp"
 
 
 def has_guard_hook(settings: dict) -> bool:
@@ -62,12 +65,25 @@ def has_guard_hook(settings: dict) -> bool:
     """
     hooks = settings.get("hooks")
     entries = hooks.get("PreToolUse", []) if isinstance(hooks, dict) else []
-    return any(isinstance(h, dict) and h.get("command") == GUARD_COMMAND
+    return _has_hook(entries, GUARD_COMMAND)
+
+
+def _has_hook(entries: list, command: str) -> bool:
+    """Whether some PreToolUse entry runs `command`.
+
+    Args:
+        entries: The `hooks.PreToolUse` list.
+        command: The hook command.
+
+    Returns:
+        True when present.
+    """
+    return any(isinstance(h, dict) and h.get("command") == command
                for e in entries if isinstance(e, dict) for h in e.get("hooks", []))
 
 
 def merge_guard_hook(settings: dict) -> bool:
-    """Add the framework Bash guard hook once, keeping the user's own hooks (SPEC-021 R8).
+    """Add the framework Bash guard and MCP confirm hooks once, keeping the user's own hooks (SPEC-021 R8, ADR-017).
 
     Args:
         settings: Parsed `.claude/settings.json` (changed in place).
@@ -75,12 +91,14 @@ def merge_guard_hook(settings: dict) -> bool:
     Returns:
         True when the hook was added.
     """
-    if has_guard_hook(settings):
-        return False
-    hooks = settings.setdefault("hooks", {})
-    hooks.setdefault("PreToolUse", []).append({"matcher": "Bash", "hooks": [{"type": "command", "command": GUARD_COMMAND}]})
-    logger.info("merge guard hook added")
-    return True
+    entries = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
+    added = False
+    for matcher, command in (("Bash", GUARD_COMMAND), ("mcp__.*", MCP_GUARD_COMMAND)):
+        if not _has_hook(entries, command):
+            entries.append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
+            added = True
+    logger.info("merge guard hooks added=%s", added)
+    return added
 
 
 def framework_deny(project: str) -> list[str]:
@@ -90,9 +108,26 @@ def framework_deny(project: str) -> list[str]:
         project: The project name (`[project] name`, else the folder name).
 
     Returns:
-        The items in their fixed order, with the project name filled in.
+        The items in their fixed order, with the project name filled in (and its slug too when it differs,
+        since `~/.config/<slug>/` is where the generated config layer keeps credentials).
     """
-    return [item.replace("{project}", project) for item in FRAMEWORK_DENY]
+    names = [project] + ([slugged] if (slugged := _slug(project)) != project else [])  # the config layer uses the slug
+    items: list[str] = []
+    for item in FRAMEWORK_DENY:
+        items += [item.replace("{project}", name) for name in names] if "{project}" in item else [item]
+    return items
+
+
+def _slug(project: str) -> str:
+    """The credentials folder name the generated config layer uses (`"svc demo"` → `"svc-demo"`).
+
+    Args:
+        project: The project name.
+
+    Returns:
+        The slug.
+    """
+    return re.sub(r"[^a-z0-9-]+", "-", project.lower()).strip("-") or "app"
 
 
 def merge_deny(settings: dict, project: str) -> tuple[list[str], list[str], list[str]]:
@@ -132,4 +167,7 @@ def missing_deny(settings: dict, project: str) -> list[str]:
     """
     deny = settings.get("permissions", {}).get("deny", []) if isinstance(settings.get("permissions"), dict) else []
     missing = [item for item in framework_deny(project) if item not in deny]
-    return missing if has_guard_hook(settings) else [*missing, GUARD_LABEL]
+    hooks = settings.get("hooks")
+    entries = hooks.get("PreToolUse", []) if isinstance(hooks, dict) else []
+    missing += [] if _has_hook(entries, GUARD_COMMAND) else [GUARD_LABEL]
+    return missing + ([] if _has_hook(entries, MCP_GUARD_COMMAND) else [MCP_GUARD_LABEL])

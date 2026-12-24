@@ -42,13 +42,9 @@ def data_dir() -> Path | None:
     Returns:
         The folder, or None when not configured.
     """
-    import doctor  # noqa: E402  (same folder; env_value reads environment, .env, then .env.example)
+    import fw_log  # noqa: E402  (environment, .env, then .env.example; relative to the project)
 
-    value = doctor.env_value("DATA_DIR")
-    if not value:
-        return None
-    path = Path(value).expanduser()
-    return path if path.is_absolute() else (ROOT / path).resolve()  # relative to the project, not the shell's folder
+    return fw_log.data_dir(ROOT)
 
 
 def load(db: Path) -> tuple[int, str]:

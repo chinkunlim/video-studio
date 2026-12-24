@@ -52,8 +52,9 @@ def git(*args: str) -> str:
     Returns:
         Trimmed standard output (empty on failure).
     """
-    res = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
-    return res.stdout.strip() if res.returncode == 0 else ""
+    import gitrun  # noqa: E402  (framework library: the one git runner)
+
+    return gitrun.out(ROOT, *args)
 
 
 def check_python() -> tuple[str, str]:
@@ -185,7 +186,7 @@ def check_data_dir(fix: bool) -> list[tuple[str, str]]:
     results = []
     if data_dir == ROOT or ROOT in data_dir.parents:
         results.append(("WARN", f"DATA_DIR 在專案資料夾內（{data_dir}）：資料應放在專案外，例如 ../../projects-data/{ROOT.name}"))
-    if not data_dir.exists() and fix:
+    if fix:  # create every missing standard sub-folder, also when DATA_DIR already exists (logs/ is made first)
         for sub in DATA_SUBDIRS:
             (data_dir / sub).mkdir(parents=True, exist_ok=True)
     if not data_dir.exists():
@@ -457,6 +458,19 @@ def check_peers() -> list[tuple[str, str]]:
     return [("WARN", f"[RULE-COLLAB-016] {msg}：改成以本專案名稱命名的資料夾或另一個埠號") for msg in peers.collisions(ROOT)]
 
 
+def check_secrets_in_env() -> list[tuple[str, str]]:
+    """Warn when the project's `.env` holds secrets that belong in `~/.config/<project>/` (ADR-018).
+
+    Returns:
+        One WARN naming the keys (never the values), or nothing.
+    """
+    import secret_env
+
+    env_file = ROOT / ".env"
+    keys = secret_env.secret_keys(env_file.read_text(encoding="utf-8")) if env_file.is_file() else []
+    return [("WARN", "[RULE-CORE-005] " + t("doctor.secrets_in_env", ROOT, keys="、".join(keys)))] if keys else []
+
+
 def check_agent_permissions() -> list[tuple[str, str]]:
     """Warn when `.claude/settings.json` lacks framework deny items (SPEC-019 R4, RULE-CORE-017).
 
@@ -481,7 +495,7 @@ def run_checks(fix: bool) -> list[tuple[str, str]]:
     return [
         check_python(), *check_git(fix), *check_skill_links(fix), *check_env_file(fix), *check_data_dir(fix),
         *check_toolchain(fix), *check_host_hygiene(), *check_security(fix), *check_peers(),
-        *check_agent_permissions(),
+        *check_agent_permissions(), *check_secrets_in_env(),
     ]
 
 

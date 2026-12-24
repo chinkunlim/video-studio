@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import logging
 import os
 import re
@@ -286,7 +287,7 @@ def sync_adapters(root: Path) -> list[str]:
         written.append(rel)
     update_agents_md(root, skills_md)
     if "claude" in config["agents"].get("adapters", []):
-        written += write_session_hook(root) + write_permissions(root, context["name"])
+        written += write_session_hook(root) + write_permissions(root, context["name"]) + untrack_history(root)
         written += write_nested_rules(root, config) + write_claude_mcp(root)
     return written + link_skill_dirs(root, list(config["agents"].get("skill_link_dirs", [])))
 
@@ -383,6 +384,39 @@ def write_session_hook(root: Path) -> list[str]:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return [".claude/settings.json"]
+
+
+HISTORY_IGNORE = "docs/history/"
+
+
+def untrack_history(root: Path) -> list[str]:
+    """Keep conversation summaries local (ADR-022): ignore `docs/history/` and drop it from the git index.
+
+    Older versions committed the summaries; in public repositories that published the project's goals and
+    next steps, and an uncommitted autosave made the tree dirty (ISSUE-059). Files stay on disk.
+
+    Args:
+        root: Project root directory.
+
+    Returns:
+        The changed paths (`.gitignore`, `docs/history/`), or an empty list when nothing changed.
+    """
+    changed: list[str] = []
+    gitignore = root / ".gitignore"
+    text = gitignore.read_text(encoding="utf-8") if gitignore.is_file() else ""
+    if HISTORY_IGNORE not in text.splitlines():
+        block = "\n# === Conversation summaries stay on this computer (ADR-022) ===\n" + HISTORY_IGNORE + "\n"
+        gitignore.write_text(text.rstrip("\n") + ("\n" if text else "") + block, encoding="utf-8")
+        changed.append(".gitignore")
+    tracked = subprocess.run(["git", "ls-files", "--", HISTORY_IGNORE], cwd=root, capture_output=True, text=True,
+                             check=False).stdout.strip()
+    if tracked:
+        subprocess.run(["git", "rm", "-r", "-q", "--cached", "--", HISTORY_IGNORE], cwd=root, check=False)
+        changed.append(HISTORY_IGNORE)
+        print(t("sync.history_untracked", ROOT, count=len(tracked.splitlines())))
+    if changed:
+        logger.info("history kept local: %s", changed)
+    return changed
 
 
 def write_permissions(root: Path, project: str) -> list[str]:

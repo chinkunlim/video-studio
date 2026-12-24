@@ -74,6 +74,7 @@ FORWARDED = {
     "audit": (SCRIPTS / "audit_trail.py", "更新 / 查詢 Agent 溯源報告"),
     "conversations": (SCRIPTS / "conversations.py", "本機對話紀錄：list / prune --before <日期>"),
     "finish": (SCRIPTS / "finish.py", "專案完成驗收（--tag：Unreleased 與片段 → 新版本、升版、本機 tag）"),
+    "secrets": (SCRIPTS / "secrets_cmd.py", "秘密放 ~/.config/<專案>/secrets.env：check / move（預覽，--yes 搬移需使用者同意，ADR-018）"),
     "guard": (SCRIPTS / "guard_bash.py", "Claude Code 的 Bash 守門 hook：guard bash（stdin 讀 PreToolUse JSON；sync 會寫進 .claude/settings.json，SPEC-021）"),
     "doctor": (SCRIPTS / "doctor.py", "檢查並修復這台電腦的環境 (--fix)"),
     "runs": (SCRIPTS / "runs_cmd.py", "長工作的進度、心跳與可能卡住的執行（DATA_DIR/runs/runs.db；--json、--tail）"),
@@ -84,6 +85,7 @@ FORWARDED = {
     "graph": (SCRIPTS / "build_graph.py", "依賴圖與分層違規（寫 GRAPH_REPORT.md）"),
     "migration": (SKILLS / "legacy-migration" / "scripts" / "migration_status.py", "舊專案遷移進度與驗收 (--verify)"),
     "scan": (SCRIPTS / "scan_compliance.py", "全面掃描專案架構與母版合規性 (--fix / --json)"),
+    "modules": (SCRIPTS / "module_map.py", "模組地圖：產生 docs/architecture/MODULES.md（每個模組的用途與相關紀錄；--check 比對）"),
     "inventory": (SCRIPTS / "feature_inventory.py", "功能盤點：產生 docs/architecture/FEATURES.md（--check 比對）"),
     "release": (SCRIPTS / "release_tag.py", "用 CHANGELOG 建立 GitHub Release；release push 一次推送分支與 tag 並等 CI（預設預覽，--yes 需使用者同意）"),
     "skill": (SCRIPTS / "skill_cmd.py", "skill 草稿：list / promote <名稱>（先檢查可併入的 skill 與常駐上限；--yes 需使用者同意）"),
@@ -126,7 +128,9 @@ def run_script(script: Path, args: list[str]) -> int:
     if not script.exists():
         print(msg("agentctl.script_missing", script=script.relative_to(ROOT)), file=sys.stderr)
         return 1
-    return subprocess.run([sys.executable, str(script), *args], cwd=ROOT, check=False).returncode
+    launcher = FW / "lib" / "fw_run.py"  # sets up framework logging first (RULE-CORE-012)
+    argv = [sys.executable, str(launcher), str(script), *args] if launcher.is_file() else [sys.executable, str(script), *args]
+    return subprocess.run(argv, cwd=ROOT, check=False).returncode
 
 
 def print_board() -> None:
@@ -493,6 +497,20 @@ def print_help() -> None:
     print("\nUsage: python3 scripts/agentctl.py <sub-command> [options]   (<sub-command> --help for details)")
 
 
+def _setup_logging(command: str) -> None:
+    """Set up framework logging for commands that run inside this process (status, sync, check…).
+
+    Args:
+        command: The sub-command, written on every log line.
+    """
+    sys.path.insert(0, str(FW / "lib"))
+    try:
+        import fw_log  # noqa: E402
+    except ImportError:  # an older framework copy without fw_log: run without a log file
+        return
+    fw_log.setup(ROOT, f"agentctl {command}")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Dispatch to the requested sub-command.
 
@@ -507,6 +525,7 @@ def main(argv: list[str] | None = None) -> int:
         print_help()
         return 0
     command, rest = args[0], args[1:]
+    _setup_logging(command)
     problem = scale_error()
     if problem:
         print(problem, file=sys.stderr)

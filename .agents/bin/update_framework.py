@@ -426,7 +426,7 @@ def ruff_rules_hint(root: Path, rules: list[str]) -> str:
     missing = [code for code in rules if code not in have]
     if not missing:
         return ""
-    return ("💡 SPEC-010：新專案的 ruff 還多檢查 " + ", ".join(missing) + "（吞掉例外、時區、print、私有成員、注入）；"
+    return ("💡 SPEC-010：新專案的 ruff 還多檢查 " + ", ".join(missing) + "（吞掉例外、時區、print、私有成員、注入、log 格式）；"
             "要啟用就加進 pyproject.toml 的 [tool.ruff.lint] select（entrypoints 允許 T20，tests 允許 S、SLF001、T20、DTZ）")
 
 

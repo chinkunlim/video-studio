@@ -614,6 +614,7 @@ GENERATED_STEPS = (  # (script, arguments, file that must exist for the step to 
     ("update_tree.py", [], ""),
     ("readme_facts.py", ["--fix"], "README.md"),
     ("feature_inventory.py", [], "docs/architecture/FEATURES.md"),
+    ("module_map.py", [], "docs/architecture/MODULES.md"),
     ("docs_check.py", ["--fix"], "docs"),
 )
 

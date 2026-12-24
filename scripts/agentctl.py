@@ -104,16 +104,36 @@ def declared_version(framework: Path) -> str:
     return match.group(1) if match else ""
 
 
-def fetch(source: str, version: str, dest: Path) -> None:
+def locked_commit(root: Path = ROOT) -> str:
+    """The release commit the project's lock expects (`framework_commit`, ADR-019).
+
+    Args:
+        root: Project root.
+
+    Returns:
+        The 40-character commit, or "" for locks written before ADR-019.
+    """
+    try:
+        value = str(json.loads((root / ".agents" / "framework.lock").read_text(encoding="utf-8")).get("framework_commit", ""))
+    except (OSError, ValueError):
+        return ""
+    return value if re.fullmatch(r"[0-9a-f]{40}", value) else ""
+
+
+def fetch(source: str, version: str, dest: Path, expected: str = "") -> str:
     """Fetch tag `v<version>` of the framework from `source` into `dest` (all or nothing).
 
     Args:
         source: Git URL or local path of the template repository.
         version: Framework version to fetch.
         dest: Final cache folder (`<cache>/<version>`).
+        expected: Full commit the tag must point at (from the lock); "" skips the check for older locks.
 
     Raises:
-        LaunchError: Clone failed, the tag has no framework, or its version does not match.
+        LaunchError: Clone failed, the tag was moved, the tag has no framework, or its version does not match.
+
+    Returns:
+        The commit that was fetched (recorded in the lock when it had none: trust on first use).
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f".{version}-", dir=dest.parent))
@@ -123,6 +143,12 @@ def fetch(source: str, version: str, dest: Path) -> None:
                               "--branch", f"v{version}", source, str(repo)], capture_output=True, text=True, check=False)
         if res.returncode != 0:
             raise LaunchError(f"無法從 {source} 取得 v{version}：{res.stderr.strip()[-300:]}")
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=False).stdout.strip()
+        if expected and head != expected:  # ADR-019: a moved tag must not swap the framework on new computers
+            raise LaunchError(f"{source} 的 v{version} 指向 {head[:12]}，但 framework.lock 記錄的是 {expected[:12]}："
+                              "tag 可能被移動過，沒有使用；請確認母版 repo 的狀態")
+        if not expected:
+            logger.warning("framework.lock has no framework_commit; v%s fetched without a commit check", version)
         stage = work / "stage"
         for part in ("bin", "lib"):
             if not (repo / ".agents" / part).is_dir():
@@ -139,9 +165,27 @@ def fetch(source: str, version: str, dest: Path) -> None:
         except OSError:
             if not (dest / "bin" / "agentctl.py").is_file():  # another process won the race: fine
                 raise
-        logger.info("framework fetched version=%s", version)
+        logger.info("framework fetched version=%s commit=%s", version, head[:12])
+        return head
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def record_commit(root: Path, commit: str) -> None:
+    """Write the fetched release commit into the lock when it has none yet (ADR-019, trust on first use).
+
+    Args:
+        root: Project root.
+        commit: The 40-character commit.
+    """
+    path = root / ".agents" / "framework.lock"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if re.fullmatch(r"[0-9a-f]{40}", commit) and not data.get("framework_commit"):
+        data["framework_commit"] = commit
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def ensure_framework(root: Path = ROOT, quiet: bool = False, source: str = "") -> Path:
@@ -170,7 +214,10 @@ def ensure_framework(root: Path = ROOT, quiet: bool = False, source: str = "") -
         raise LaunchError("`.agents/project.toml` 的 [framework] 沒有 source（母版 repo 的網址或本機路徑）")
     if not quiet:
         print(f"⬇️ 取得框架 v{version}（{source} → {dest}），之後離線可用", file=sys.stderr)
-    fetch(source, version, dest)
+    expected = locked_commit(root)
+    fetched = fetch(source, version, dest, expected)
+    if not expected:
+        record_commit(root, fetched)
     return dest
 
 

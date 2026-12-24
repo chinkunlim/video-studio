@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import logging
 import re
-import subprocess
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -160,8 +159,9 @@ def _git(root: Path, *args: str) -> str:
     Returns:
         Standard output.
     """
-    res = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
-    return res.stdout if res.returncode == 0 else ""
+    import gitrun  # noqa: E402  (framework library: the one git runner)
+
+    return gitrun.out(root, *args, strip=False)
 
 
 def commit_type_of(subject: str) -> str:

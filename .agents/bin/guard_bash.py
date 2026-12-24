@@ -49,6 +49,39 @@ def read_command(text: str) -> str:
     return command if isinstance(command, str) else ""
 
 
+def ask(reason: str) -> None:
+    """Print the hook answer that makes Claude Code ask the user.
+
+    Args:
+        reason: Why, shown to the user.
+    """
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                             "permissionDecisionReason": reason}}, ensure_ascii=False))
+
+
+def guard_mcp(text: str) -> int:
+    """PreToolUse hook for MCP tools: a call with `confirm=true` asks the user (ADR-017).
+
+    The agent fills `confirm` itself, so without this the user's agreement is only the agent's word.
+
+    Args:
+        text: The raw stdin text.
+
+    Returns:
+        Always 0 (ask or pass, never block).
+    """
+    try:
+        data = json.loads(text)
+        tool = data.get("tool_name", "") if isinstance(data, dict) else ""
+        params = data.get("tool_input") if isinstance(data, dict) else None
+        if isinstance(params, dict) and params.get("confirm") is True and str(tool).startswith("mcp__"):
+            logger.info("guard mcp: ask confirm tool=%s", tool)
+            ask(t("guard.ask_mcp_confirm", ROOT, tool=tool))
+    except Exception:  # noqa: BLE001  ADR-016: a broken hook lets the call through
+        logger.exception("guard mcp failed; letting the call through")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the hook.
 
@@ -59,8 +92,10 @@ def main(argv: list[str] | None = None) -> int:
         2 to block the call, else 0.
     """
     args = sys.argv[1:] if argv is None else argv
+    if args[:1] == ["mcp"]:
+        return guard_mcp(sys.stdin.read())
     if args[:1] != ["bash"]:
-        print("usage: agentctl guard bash < hook-input.json", file=sys.stderr)
+        print("usage: agentctl guard bash|mcp < hook-input.json", file=sys.stderr)
         return 0
     try:
         command = read_command(sys.stdin.read())
@@ -71,9 +106,8 @@ def main(argv: list[str] | None = None) -> int:
             print(t(verdict.reason, ROOT, fragment=verdict.fragment, rule=verdict.rule), file=sys.stderr)
             return 2
         if verdict.decision == "ask":
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                     "permissionDecisionReason": t(verdict.reason, ROOT, fragment=verdict.fragment)}},
-                             ensure_ascii=False))
+            logger.info("guard: ask reason=%s", verdict.reason)
+            ask(t(verdict.reason, ROOT, fragment=verdict.fragment))
         return 0
     except Exception:  # noqa: BLE001  ADR-016: a broken hook lets the call through
         logger.exception("guard bash failed; letting the call through")

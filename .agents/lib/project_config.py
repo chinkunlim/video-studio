@@ -20,18 +20,15 @@ Compatibility:
 from __future__ import annotations
 
 import copy
-import json
-import os
-import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
 CONFIG_RELATIVE_PATH = Path(".agents") / "project.toml"
-FRAMEWORK_VERSION = "3.24.0"
+FRAMEWORK_VERSION = "3.25.0"
 # ruff rules new projects enable so the tool, not the agent's memory, enforces them (SPEC-010 R1)
 RUFF_RULES = ("E", "F", "W", "I", "B", "BLE001", "S110", "S112", "E722", "DTZ", "T20", "SLF001",
-              "S105", "S106", "S107", "S301", "S506", "S602", "S608")
+              "S105", "S106", "S107", "S301", "S506", "S602", "S608", "G004")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "framework": {"version": FRAMEWORK_VERSION},
@@ -101,7 +98,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "project_rules": {"paired_calls": [], "forbidden_imports": []},
 }
 
-AUTO_VERSION_FILES = ("pyproject.toml", "package.json", "Cargo.toml", "VERSION")
 
 # (regex, label) pairs shared by auto_commit.py and review_guard.py; keep in sync with .agents/hooks/pre-commit
 SECRET_PATTERNS = [
@@ -116,20 +112,38 @@ SECRET_PATTERNS = [
     (r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY", "Private Key"),
 ]
 
-# (agent label, environment variable that the tool sets while it runs)
-AGENT_ENV_MARKERS = (
-    ("claude-code", "CLAUDECODE"),
-    ("gemini-cli", "GEMINI_CLI"),
-    ("antigravity", "ANTIGRAVITY_AGENT"),
-    ("cursor", "CURSOR_TRACE_ID"),
-    ("windsurf", "WINDSURF_SESSION"),
-    ("github-copilot", "COPILOT_AGENT"),
-)
-
 
 # ---------------------------------------------------------------------------
 # Loading
 # ---------------------------------------------------------------------------
+
+
+
+# Split out in SPEC-022 R4; re-exported (`X as X`) so every `from project_config import …` keeps working
+from agent_identity import AGENT_ENV_MARKERS as AGENT_ENV_MARKERS  # noqa: E402
+from agent_identity import _agent_from_tasks as _agent_from_tasks
+from agent_identity import detect_agent_from_env as detect_agent_from_env
+from agent_identity import resolve_agent_identity as resolve_agent_identity
+from toml_mini import _MiniToml as _MiniToml  # noqa: E402
+from toml_mini import _scalar as _scalar
+from toml_mini import _split_key as _split_key
+from toml_mini import _strip_comment as _strip_comment
+from toml_mini import _ValueParser as _ValueParser
+from toml_mini import parse_toml as parse_toml
+from versioning import AUTO_VERSION_FILES as AUTO_VERSION_FILES  # noqa: E402
+from versioning import SECTION_ORDER as SECTION_ORDER
+from versioning import UNRELEASED as UNRELEASED
+from versioning import _read_version_from as _read_version_from
+from versioning import _write_version_to as _write_version_to
+from versioning import add_unreleased_entry as add_unreleased_entry
+from versioning import bump_semver as bump_semver
+from versioning import ensure_unreleased as ensure_unreleased
+from versioning import read_version as read_version
+from versioning import release_bump as release_bump
+from versioning import release_unreleased as release_unreleased
+from versioning import unreleased_entries as unreleased_entries
+from versioning import version_files as version_files
+from versioning import write_version as write_version
 
 
 def framework_dir(root: Path) -> Path:
@@ -195,29 +209,6 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
         else:
             base[key] = value
     return base
-
-
-def parse_toml(text: str) -> dict[str, Any]:
-    """Parse TOML text with the best parser available on this Python version.
-
-    Args:
-        text: Raw TOML document.
-
-    Returns:
-        Parsed TOML as nested dictionaries.
-    """
-    try:
-        import tomllib  # type: ignore[import-not-found]
-
-        return tomllib.loads(text)
-    except ModuleNotFoundError:
-        pass
-    try:
-        import tomli  # type: ignore[import-not-found]
-
-        return tomli.loads(text)
-    except ModuleNotFoundError:
-        return _MiniToml(text).parse()
 
 
 # ---------------------------------------------------------------------------
@@ -306,309 +297,10 @@ def detect_layer(rel_path: str, config: dict[str, Any]) -> str | None:
 # Version helpers (language agnostic)
 # ---------------------------------------------------------------------------
 
-_TOML_VERSION_RE = re.compile(r'^(version\s*=\s*)"([^"]+)"', re.M)
-# Python files: `FRAMEWORK_VERSION = "x"` (the template, ISSUE-003) or `__version__ = "x"`
-_PY_VERSION_RE = re.compile(r'^((?:FRAMEWORK_VERSION|__version__)\s*=\s*)"([^"]+)"', re.M)
-
-
-def version_files(root: Path, config: dict[str, Any]) -> list[Path]:
-    """Return the version files to read/write (configured list or auto-detected).
-
-    Args:
-        root: Project root directory.
-        config: Loaded project configuration.
-
-    Returns:
-        Existing version files such as `pyproject.toml` or `package.json`.
-    """
-    configured = config["release"].get("version_files") or []
-    names = configured or [n for n in AUTO_VERSION_FILES if (root / n).exists()]
-    return [root / n for n in names if (root / n).exists()]
-
-
-def read_version(root: Path, config: dict[str, Any]) -> str:
-    """Read the current project version from the first version file that has one.
-
-    Args:
-        root: Project root directory.
-        config: Loaded project configuration.
-
-    Returns:
-        A SemVer string; `0.1.0` when no version file exists.
-    """
-    for path in version_files(root, config):
-        found = _read_version_from(path)
-        if found:
-            return found
-    return "0.1.0"
-
-
-def write_version(root: Path, config: dict[str, Any], new_version: str) -> list[Path]:
-    """Write `new_version` into every version file (creates `VERSION` if none exist).
-
-    Args:
-        root: Project root directory.
-        config: Loaded project configuration.
-        new_version: SemVer string to write.
-
-    Returns:
-        The files that were written.
-    """
-    files = version_files(root, config) or [root / "VERSION"]
-    for path in files:
-        _write_version_to(path, new_version)
-    return files
-
-
-def bump_semver(current: str, bump: str) -> str:
-    """Compute the next SemVer version.
-
-    Args:
-        current: Current version such as `1.4.2`.
-        bump: One of `major`, `minor`, `patch` or `none`.
-
-    Returns:
-        The bumped version (unchanged when `bump` is `none`).
-    """
-    if bump == "none":
-        return current
-    parts = [int(x) if x.isdigit() else 0 for x in current.split(".")[:3]]
-    major, minor, patch = (parts + [0, 0, 0])[:3]
-    if bump == "major":
-        return f"{major + 1}.0.0"
-    if bump == "minor":
-        return f"{major}.{minor + 1}.0"
-    return f"{major}.{minor}.{patch + 1}"
-
-
-UNRELEASED = "## [Unreleased]"
-SECTION_ORDER = ("Added", "Changed", "Fixed", "Removed", "Documentation", "Testing", "Chore")
-
-
-def _unreleased_span(text: str) -> tuple[int, int]:
-    """Locate the body of the `## [Unreleased]` section, inserting the heading if missing.
-
-    Args:
-        text: CHANGELOG content (must already contain the heading; see `ensure_unreleased`).
-
-    Returns:
-        `(start, end)` offsets of the section body (after the heading line, before the next `## [`).
-    """
-    start = text.index(UNRELEASED) + len(UNRELEASED)
-    nxt = re.search(r"^## \[", text[start:], flags=re.M)
-    return start, (start + nxt.start() if nxt else len(text))
-
-
-def ensure_unreleased(text: str) -> str:
-    """Make sure the changelog has an `## [Unreleased]` heading above the first release.
-
-    Args:
-        text: CHANGELOG content.
-
-    Returns:
-        Content with the heading present.
-    """
-    if UNRELEASED in text:
-        return text
-    match = re.search(r"^## \[", text, flags=re.M)
-    if match:
-        return text[: match.start()] + UNRELEASED + "\n\n" + text[match.start() :]
-    return text.rstrip() + "\n\n" + UNRELEASED + "\n"
-
-
-def unreleased_entries(text: str) -> dict[str, list[str]]:
-    """Read the pending entries under `## [Unreleased]`, grouped by `### Section`.
-
-    Args:
-        text: CHANGELOG content.
-
-    Returns:
-        Mapping of section name -> bullet lines (without the leading `- `); empty when nothing is pending.
-    """
-    if UNRELEASED not in text:
-        return {}
-    start, end = _unreleased_span(text)
-    grouped: dict[str, list[str]] = {}
-    section = "Changed"
-    for line in text[start:end].splitlines():
-        if line.startswith("### "):
-            section = line[4:].strip()
-        elif line.startswith("- "):
-            grouped.setdefault(section, []).append(line[2:])
-    return grouped
-
-
-def _render_sections(grouped: dict[str, list[str]]) -> str:
-    """Render grouped entries as `### Section` blocks in a stable order.
-
-    Args:
-        grouped: Mapping of section name -> bullet lines.
-
-    Returns:
-        Markdown text (empty when there are no entries).
-    """
-    names = [s for s in SECTION_ORDER if s in grouped] + [s for s in grouped if s not in SECTION_ORDER]
-    return "\n\n".join(f"### {s}\n" + "\n".join(f"- {b}" for b in grouped[s]) for s in names)
-
-
-def add_unreleased_entry(text: str, section: str, line: str) -> str:
-    """Append one bullet under `## [Unreleased]` → `### section` (used by every commit).
-
-    Args:
-        text: CHANGELOG content.
-        section: Keep-a-Changelog section such as `Added` or `Fixed`.
-        line: Bullet text without the leading `- `.
-
-    Returns:
-        Updated CHANGELOG content; the version number is not touched.
-    """
-    text = ensure_unreleased(text)
-    grouped = unreleased_entries(text)
-    grouped.setdefault(section, []).append(line)
-    start, end = _unreleased_span(text)
-    return text[:start] + "\n\n" + _render_sections(grouped) + "\n\n" + text[end:].lstrip("\n")
-
-
-def release_unreleased(text: str, version: str, day: str) -> str:
-    """Turn the pending entries into a `## [version] - day` release and leave an empty Unreleased.
-
-    Args:
-        text: CHANGELOG content.
-        version: New version such as `0.2.0`.
-        day: Release date (`YYYY-MM-DD`).
-
-    Returns:
-        Updated CHANGELOG content.
-    """
-    text = ensure_unreleased(text)
-    body = _render_sections(unreleased_entries(text)) or "### Changed\n- Maintenance release"
-    start, end = _unreleased_span(text)
-    return text[:start] + f"\n\n## [{version}] - {day}\n\n{body}\n\n" + text[end:].lstrip("\n")
-
-
-def release_bump(grouped: dict[str, list[str]]) -> str:
-    """Pick the SemVer bump for a release from its pending entries.
-
-    Args:
-        grouped: Entries from `unreleased_entries()`.
-
-    Returns:
-        `minor` when something was added, otherwise `patch`.
-    """
-    return "minor" if grouped.get("Added") else "patch"
-
-
-def _read_version_from(path: Path) -> str | None:
-    """Extract the version string from one version file.
-
-    Args:
-        path: `package.json`, a `.toml` file, a `.py` file with `FRAMEWORK_VERSION`/`__version__`, or `VERSION`.
-
-    Returns:
-        The version string, or None when the file has no version.
-    """
-    text = path.read_text(encoding="utf-8")
-    if path.name == "package.json":
-        return str(json.loads(text).get("version") or "") or None
-    if path.suffix in (".toml", ".py"):
-        match = (_TOML_VERSION_RE if path.suffix == ".toml" else _PY_VERSION_RE).search(text)
-        return match.group(2) if match else None
-    return text.strip() or None
-
-
-def _write_version_to(path: Path, new_version: str) -> None:
-    """Replace the version inside one version file, preserving the rest of the file.
-
-    Args:
-        path: `package.json`, a `.toml` file, or a plain `VERSION` file.
-        new_version: SemVer string to write.
-    """
-    if path.name == "package.json":
-        data = json.loads(path.read_text(encoding="utf-8"))
-        data["version"] = new_version
-        path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    elif path.suffix in (".toml", ".py"):
-        pattern = _TOML_VERSION_RE if path.suffix == ".toml" else _PY_VERSION_RE
-        text = path.read_text(encoding="utf-8")
-        path.write_text(pattern.sub(rf'\g<1>"{new_version}"', text, count=1), encoding="utf-8")
-    else:
-        path.write_text(new_version + "\n", encoding="utf-8")
-
 
 # ---------------------------------------------------------------------------
 # Agent identity
 # ---------------------------------------------------------------------------
-
-
-def detect_agent_from_env() -> str:
-    """Detect the running AI agent from environment variables.
-
-    `AI_AGENT_NAME` (explicit) wins; otherwise known tool markers such as
-    `CLAUDECODE=1` (set by Claude Code) are checked.
-
-    Returns:
-        The agent label, or an empty string when nothing is detected.
-    """
-    explicit = os.environ.get("AI_AGENT_NAME", "").strip()
-    if explicit:
-        return explicit
-    for label, env_name in AGENT_ENV_MARKERS:
-        if os.environ.get(env_name, "").strip():
-            return label
-    return ""
-
-
-def resolve_agent_identity(
-    cli_agent: str = "",
-    cli_model: str = "",
-    root: Path | None = None,
-    task_id: str = "",
-) -> tuple[str, str]:
-    """Resolve `(agent_name, model_name)` for attribution.
-
-    Priority: CLI argument > environment variables > the agent of `task_id` >
-    the single agent that currently has an `in_progress` task.
-
-    Args:
-        cli_agent: Agent name passed on the command line (may be empty).
-        cli_model: Model name passed on the command line (may be empty).
-        root: Project root used to look up task cards. Auto-detected when omitted.
-        task_id: Task card ID such as `TASK-001` used as a fallback source.
-
-    Returns:
-        Tuple of agent name (`unattributed-agent` when unknown) and model name.
-    """
-    agent = cli_agent.strip() or detect_agent_from_env()
-    model = cli_model.strip() or os.environ.get("AI_MODEL_NAME", "").strip()
-    if not agent:
-        agent = _agent_from_tasks(root or find_project_root(), task_id)
-    return (agent or "unattributed-agent", model)
-
-
-def _agent_from_tasks(project_root: Path, task_id: str) -> str:
-    """Infer the agent from task cards when no CLI/env identity is available.
-
-    Args:
-        project_root: Project root directory.
-        task_id: Preferred task ID; its owner wins when it has one.
-
-    Returns:
-        The inferred agent name, or an empty string.
-    """
-    tasks_dir = project_root / ".agents" / "tasks"
-    if not tasks_dir.exists():
-        return ""
-    in_progress_agents: list[str] = []
-    for f in sorted(tasks_dir.glob("TASK-*.json")):
-        try:
-            data = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if task_id and data.get("id", "").upper() == task_id.upper() and data.get("agent"):
-            return str(data["agent"]).strip()
-        if data.get("status") == "in_progress" and data.get("agent"):
-            in_progress_agents.append(str(data["agent"]).strip())
-    return in_progress_agents[0] if len(set(in_progress_agents)) == 1 else ""
 
 
 # ---------------------------------------------------------------------------
@@ -701,263 +393,3 @@ def md_cell(text: object) -> str:
 # ---------------------------------------------------------------------------
 
 
-class _MiniToml:
-    """Line-based parser for the TOML subset used by `.agents/project.toml`."""
-
-    def __init__(self, text: str) -> None:
-        """Store the document lines.
-
-        Args:
-            text: Raw TOML document.
-        """
-        self.lines = text.splitlines()
-
-    def parse(self) -> dict[str, Any]:
-        """Parse tables, arrays of tables, dotted keys and (multi-line) arrays.
-
-        Returns:
-            Parsed document as nested dictionaries.
-        """
-        data: dict[str, Any] = {}
-        table = data
-        pending = ""
-        for raw in self.lines:
-            line = _strip_comment(raw).strip()
-            if pending:
-                pending += " " + line
-                if _brackets_balanced(pending):
-                    self._assign(table, pending)
-                    pending = ""
-                continue
-            if not line:
-                continue
-            if line.startswith("[["):
-                parts = _split_key(line[2:-2])
-                parent = data
-                for part in parts[:-1]:
-                    parent = parent.setdefault(part, {})
-                table = {}
-                parent.setdefault(parts[-1], []).append(table)
-                continue
-            if line.startswith("["):
-                table = data
-                for part in _split_key(line[1:-1]):
-                    table = table.setdefault(part, {})
-                continue
-            if _brackets_balanced(line):
-                self._assign(table, line)
-            else:
-                pending = line
-        return data
-
-    @staticmethod
-    def _assign(table: dict[str, Any], line: str) -> None:
-        """Assign one `key = value` line into `table`.
-
-        Args:
-            table: Current TOML table (mutated in place).
-            line: A complete assignment line (arrays already joined).
-        """
-        key_part, value_part = _split_assignment(line)
-        keys = _split_key(key_part)
-        for part in keys[:-1]:
-            table = table.setdefault(part, {})
-        table[keys[-1]] = _ValueParser(value_part.strip()).parse()
-
-
-def _strip_comment(line: str) -> str:
-    """Remove a trailing `#` comment that is not inside a quoted string.
-
-    Args:
-        line: One raw TOML line.
-
-    Returns:
-        The line without its comment.
-    """
-    quote = ""
-    for idx, ch in enumerate(line):
-        if quote:
-            if ch == quote and line[idx - 1] != "\\":
-                quote = ""
-        elif ch in ("'", '"'):
-            quote = ch
-        elif ch == "#":
-            return line[:idx]
-    return line
-
-
-def _brackets_balanced(text: str) -> bool:
-    """Check whether every `[` outside strings has a matching `]`.
-
-    Args:
-        text: Partial or complete TOML value text.
-
-    Returns:
-        True when the brackets are balanced (the value is complete).
-    """
-    depth, quote = 0, ""
-    for idx, ch in enumerate(text):
-        if quote:
-            if ch == quote and text[idx - 1] != "\\":
-                quote = ""
-        elif ch in ("'", '"'):
-            quote = ch
-        elif ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth -= 1
-    return depth <= 0
-
-
-def _split_assignment(line: str) -> tuple[str, str]:
-    """Split `key = value` at the first `=` outside quotes.
-
-    Args:
-        line: A TOML assignment line.
-
-    Returns:
-        Tuple of key text and value text.
-
-    Raises:
-        ValueError: When the line has no assignment.
-    """
-    quote = ""
-    for idx, ch in enumerate(line):
-        if quote:
-            if ch == quote:
-                quote = ""
-        elif ch in ("'", '"'):
-            quote = ch
-        elif ch == "=":
-            return line[:idx], line[idx + 1 :]
-    raise ValueError(f"Invalid TOML line: {line}")
-
-
-def _split_key(key: str) -> list[str]:
-    """Split a dotted key (`a."b.c".d`) into its parts.
-
-    Args:
-        key: Raw key text, possibly quoted.
-
-    Returns:
-        Key parts with quotes removed.
-    """
-    parts, buf, quote = [], "", ""
-    for ch in key.strip():
-        if quote:
-            if ch == quote:
-                quote = ""
-            else:
-                buf += ch
-        elif ch in ("'", '"'):
-            quote = ch
-        elif ch == ".":
-            parts.append(buf.strip())
-            buf = ""
-        else:
-            buf += ch
-    parts.append(buf.strip())
-    return parts
-
-
-class _ValueParser:
-    """Recursive-descent parser for TOML values (strings, arrays, scalars)."""
-
-    _ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
-
-    def __init__(self, text: str) -> None:
-        """Prepare to parse one value.
-
-        Args:
-            text: The value text to the right of `=`.
-        """
-        self.s, self.i = text, 0
-
-    def parse(self) -> Any:
-        """Parse the value.
-
-        Returns:
-            The Python value (str, list, bool, int, float).
-        """
-        return self._value()
-
-    def _skip_ws(self) -> None:
-        """Advance past whitespace and newlines."""
-        while self.i < len(self.s) and self.s[self.i] in " \t\r\n":
-            self.i += 1
-
-    def _value(self) -> Any:
-        """Parse the value at the current position.
-
-        Returns:
-            The parsed value.
-        """
-        self._skip_ws()
-        ch = self.s[self.i]
-        if ch in ('"', "'"):
-            return self._string(ch)
-        if ch == "[":
-            return self._array()
-        start = self.i
-        while self.i < len(self.s) and self.s[self.i] not in ",]":
-            self.i += 1
-        return _scalar(self.s[start : self.i].strip())
-
-    def _string(self, quote: str) -> str:
-        """Parse a basic (`"`) or literal (`'`) string.
-
-        Args:
-            quote: The opening quote character.
-
-        Returns:
-            The unescaped string.
-        """
-        self.i += 1
-        out = []
-        while self.s[self.i] != quote:
-            ch = self.s[self.i]
-            if quote == '"' and ch == "\\":
-                self.i += 1
-                ch = self._ESCAPES.get(self.s[self.i], self.s[self.i])
-            out.append(ch)
-            self.i += 1
-        self.i += 1
-        return "".join(out)
-
-    def _array(self) -> list[Any]:
-        """Parse an array (possibly nested).
-
-        Returns:
-            The parsed list.
-        """
-        self.i += 1
-        items: list[Any] = []
-        while True:
-            self._skip_ws()
-            if self.s[self.i] == "]":
-                self.i += 1
-                return items
-            items.append(self._value())
-            self._skip_ws()
-            if self.s[self.i] == ",":
-                self.i += 1
-
-
-def _scalar(token: str) -> Any:
-    """Convert a bare TOML token into bool, int, float or string.
-
-    Args:
-        token: Unquoted token text.
-
-    Returns:
-        The converted value.
-    """
-    if token in ("true", "false"):
-        return token == "true"
-    cleaned = token.replace("_", "")
-    for cast in (int, float):
-        try:
-            return cast(cleaned)
-        except ValueError:
-            continue
-    return token

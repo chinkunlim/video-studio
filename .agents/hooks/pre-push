@@ -10,13 +10,15 @@
 #      built-in fallback rules when gitleaks is missing). [RULE-SEC-001] [RULE-SEC-002]
 #
 # Manual push after approving it yourself: ALLOW_PUSH=1 git push
+# In Claude Code the guard hook asks the user in a dialog before any push (ADR-017); the agent never sets
+# ALLOW_PUSH on its own.
 # =============================================================================
 # shellcheck source=_framework.sh
 . "$(dirname "$0")/_framework.sh"
 if [ "${ALLOW_PUSH:-0}" != "1" ]; then
   fw_has rule_registry.py && fw_run rule_registry.py hit pre-push:consent >/dev/null 2>&1 || true
   echo "❌ [PRE-PUSH BLOCKED] [RULE-CORE-010] This project is local-first: push only after the user explicitly agrees."
-  echo "   Approved?  ALLOW_PUSH=1 git push"
+  echo "   Approved?  ALLOW_PUSH=1 git push   (in Claude Code the push is confirmed in a dialog, ADR-017)"
   exit 1
 fi
 if ! fw_has push_scan.py; then

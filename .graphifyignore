@@ -39,8 +39,17 @@ state/
 logs/
 needs_review/
 
-# 5. 框架與圖譜自身目錄 (Framework & Graph Outputs)
-.agents/
+# 5. 框架的紀錄與資料（框架程式 .agents/bin、.agents/lib、skills 的 scripts 要納入圖譜，才看得到框架的關係）
+.agents/conversations/
+.agents/handoff/
+.agents/tasks/
+.agents/retired/
+.agents/upstream/
+.agents/framework.lock
+# 提示注入測試資料：內容是惡意指令範例，不可送進語意抽取（SPEC-020）
+.agents/lib/injection_corpus/
+docs/history/
+# 圖譜自身目錄 (Graph Outputs)
 graphify-out/
 docs/architecture/GRAPH_REPORT.md
 docs/architecture/AGENT_AUDIT_REPORT.md

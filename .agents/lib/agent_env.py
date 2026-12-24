@@ -198,6 +198,7 @@ def agent_report(root: Path, home: Path) -> dict[str, Any]:
     if same_name:
         fixes.append("和專案同名的全域 skill：刪掉或改名全域那份（" + "、".join(f"~/{g['dir']}/{g['name']}" for g in same_name)
                      + "），否則兩份描述都會載入且內容不同")
+    servers = mcp_servers(root, home)
     report = {
         "agents_md_chars": agents_chars,
         "project_skill_chars": project_chars,
@@ -209,9 +210,9 @@ def agent_report(root: Path, home: Path) -> dict[str, Any]:
         "same_name_skills": [{"name": g["name"], "dir": g["dir"]} for g in same_name],
         "linked_skills": [g["name"] for g in linked],
         "broken_links": [str(p) for p in broken],
-        "mcp_servers": mcp_servers(root, home),
+        "mcp_servers": servers,
         "missing_deny": missing,
         "fixes": fixes,
     }
-    logger.info("agent report hooks=%d same_name=%d mcp=%d", len(hooks), len(same_name), len(report["mcp_servers"]))
+    logger.info("agent report hooks=%d same_name=%d mcp=%d", len(hooks), len(same_name), len(servers))
     return report

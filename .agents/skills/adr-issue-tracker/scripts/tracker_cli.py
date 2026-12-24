@@ -316,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--decision", default="", help="ADR 決策與理由")
     parser.add_argument("--consequences", default="", help="ADR 影響與代價")
     parser.add_argument("--code-refs", default="", help="相關程式碼或測試路徑（寫入總表）")
-    parser.add_argument("--status", choices=list(STATUS_MAP), default="open", help="ISSUE 狀態")
+    parser.add_argument("--status", type=str.lower, choices=list(STATUS_MAP), default="open", help="ISSUE 狀態（大小寫不拘）")
     parser.add_argument("--agent", default="", help="記錄者 Agent 名稱")
     parser.add_argument("--task", default="", help="相關任務編號")
     parser.add_argument("--list", action="store_true", help="列出總表")

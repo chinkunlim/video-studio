@@ -174,6 +174,25 @@ def template_commit(template_root: Path) -> str:
     return head.stdout.strip() + ("+dirty" if dirty else "")
 
 
+def tag_commit(template_root: Path, version: str) -> str:
+    """The full commit the release tag `v<version>` points at (ADR-019).
+
+    External mode fetches the framework by this tag on a new computer; recording the commit lets it notice
+    a tag that was moved afterwards.
+
+    Args:
+        template_root: Root of the template folder.
+        version: Framework version.
+
+    Returns:
+        The 40-character commit, or "" when the tag does not exist (yet).
+    """
+    res = subprocess.run(["git", "rev-list", "-n", "1", f"v{version}"], cwd=template_root, capture_output=True,
+                         text=True, check=False)
+    commit = res.stdout.strip()
+    return commit if res.returncode == 0 and len(commit) == 40 else ""
+
+
 EXTERNAL_PARTS = (".agents/bin/", ".agents/lib/")  # what `external` mode keeps out of the project (SPEC-009)
 FRAMEWORK_TABLE_RE = re.compile(r"^\[framework\]\s*$.*?(?=^\[|\Z)", re.M | re.S)
 
@@ -254,6 +273,7 @@ def write_lock(target_root: Path, template_root: Path, version: str, skills: lis
     lock = {
         "framework_version": version,
         "template_commit": template_commit(template_root),
+        "framework_commit": tag_commit(template_root, version),  # ADR-019: external mode checks the fetched tag
         "installed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "skills": sorted(skills),
         "files": dict(sorted({**{rel: sha256_of(target_root / rel) for rel in files}, **(keep or {})}.items())),

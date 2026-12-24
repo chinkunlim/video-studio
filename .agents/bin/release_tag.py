@@ -29,8 +29,10 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
@@ -50,8 +52,9 @@ def git(*args: str) -> str:
     Returns:
         Trimmed standard output ("" on failure).
     """
-    res = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
-    return res.stdout.strip() if res.returncode == 0 else ""
+    import gitrun  # noqa: E402  (framework library: the one git runner)
+
+    return gitrun.out(ROOT, *args)
 
 
 def section_for(changelog: str, version: str) -> str:
@@ -182,8 +185,62 @@ def ship(argv: list[str]) -> int:
     return main([tag, "--yes"])
 
 
-VERBS = {"preflight": lambda rest: finish(["--preflight", *rest]), "prepare": lambda rest: finish(["--tag", *rest]),
-         "push": lambda rest: push_main(rest), "publish": lambda rest: main(rest), "ship": ship}
+URGENT_RE = re.compile(r"^###\s*Security|\bsecurity\b|\bbreaking\b|\bCVE-\d", re.I | re.M)
+CADENCE_DAYS = 7
+
+
+def cadence_note(root: Path, now: float | None = None) -> str:
+    """Suggest waiting for the weekly release when nothing urgent is queued (ADR-023; a hint, never a block).
+
+    Args:
+        root: Project root.
+        now: Current time as a Unix timestamp (tests pass one).
+
+    Returns:
+        The hint, or "" when the last release is a week old, there is no tag yet, or a fragment is urgent
+        (a `### Security` section, or the words security / breaking / CVE-…).
+    """
+    tag = git("describe", "--tags", "--abbrev=0")
+    stamp = git("log", "-1", "--format=%ct", tag) if tag else ""
+    if not stamp.isdigit():
+        return ""
+    days = ((now or time.time()) - int(stamp)) / 86400
+    fragments = "\n".join(p.read_text(encoding="utf-8") for p in sorted((root / "changelog.d").glob("*.md"))
+                          if p.name != "_TEMPLATE.md")
+    if days >= CADENCE_DAYS or URGENT_RE.search(fragments):
+        return ""
+    return t("release.cadence_hint", ROOT, tag=tag, days=int(days), weekly=CADENCE_DAYS)
+
+
+def with_cadence(run: Callable[[list[str]], int]) -> Callable[[list[str]], int]:
+    """Print the release-cadence hint before a release verb runs (ADR-023).
+
+    Args:
+        run: The verb.
+
+    Returns:
+        The same verb, printing the hint first.
+    """
+    def wrapped(rest: list[str]) -> int:
+        """Print the hint, then run the verb.
+
+        Args:
+            rest: The verb's arguments.
+
+        Returns:
+            The verb's exit code.
+        """
+        note = cadence_note(ROOT)
+        if note:
+            print(note, flush=True)  # before the verb's own subprocess output
+        return run(rest)
+
+    return wrapped
+
+
+VERBS = {"preflight": with_cadence(lambda rest: finish(["--preflight", *rest])),
+         "prepare": with_cadence(lambda rest: finish(["--tag", *rest])),
+         "push": lambda rest: push_main(rest), "publish": lambda rest: main(rest), "ship": with_cadence(ship)}
 
 
 def main(argv: list[str] | None = None) -> int:

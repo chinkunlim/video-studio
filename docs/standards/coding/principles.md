@@ -18,7 +18,7 @@
 - **RULE-CODE-028**：模組內部輔助函式標為私有（Python `_helper`、JS 不匯出、Go 小寫、Rust 無 `pub`），不可跨模組呼叫私有實作。[檢查：ruff:private]
 - **RULE-CODE-029**：狀態變更失敗不可留半套：扣減、預留、交易後的外部呼叫失敗時，在錯誤處理中呼叫對應的補償函式；成對呼叫可在 `[project_rules] paired_calls` 設定檢查。[檢查：review_guard:project_rule]
 - **RULE-CODE-030**：鎖只包住記憶體或本地儲存的讀改寫，並在 `finally`／`defer` 釋放；持有鎖時禁止呼叫外部網路。[檢查：review_guard:lock_network]
-- **RULE-CODE-031**：每次 commit 是單一邏輯單元且能獨立通過離線測試；只提交部分檔案時用 `agentctl commit --task` 或 `--paths`。[人工]
+- **RULE-CODE-031**：每次 commit 是單一邏輯單元且能獨立通過離線測試；只提交部分檔案時用 `agentctl commit --task` 或 `--paths`。[檢查：commit:left_out]
 - **RULE-CODE-032**：外部呼叫失敗時記 `WARNING`／`ERROR` 並上拋或回傳明確失敗，禁止只記 `debug` 或空白 `except` 後回報成功。[檢查：ruff:except]
 - **RULE-CODE-033**：正式流程遇到 `None` 或失敗時，禁止靜默退回假資料或次級引擎卻回報正常。[人工]
 - **RULE-CODE-035**：寫檔用原子寫入：先寫暫存檔、`os.replace` 換名蓋過正本；暫存檔名含程序 id（PID），兩個程序才不會互相搶同一個暫存檔（來源：回饋 C11）。Python 專案直接用 `adapters/storage/fileio.py` 的 `atomic_write`、`file_lock`、`RunLock`（SPEC-005）。[檢查：review_guard:atomic_write]

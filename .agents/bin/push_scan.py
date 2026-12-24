@@ -87,8 +87,9 @@ def git(*args: str) -> str:
     Returns:
         Standard output ("" on failure).
     """
-    res = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False, errors="replace")
-    return res.stdout if res.returncode == 0 else ""
+    import gitrun  # noqa: E402  (framework library: the one git runner)
+
+    return gitrun.out(ROOT, *args, strip=False)
 
 
 def ranges_from_stdin(text: str) -> list[list[str]]:

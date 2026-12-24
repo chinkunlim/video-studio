@@ -12,7 +12,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
-import os
 import re
 from pathlib import Path
 
@@ -67,6 +66,7 @@ CHECKS: dict[str, tuple[str, str]] = {
     "review_guard:untrusted_html": ("RULE-SEC-040", "文字用 textContent；必須放 HTML 時用 safe.js 的 escHtml／renderUntrusted"),
     "review_guard:unsafe_exec": ("RULE-SEC-042", "不 eval 動態內容；subprocess 用參數串列不用 shell；SQL 用參數化查詢"),
     "review_guard:prompt_mix": ("RULE-SEC-044", "system prompt 只放固定指令；外部內容放 user 訊息並用 <document> 之類的標記包住"),
+    "doctor:secrets_in_env": ("RULE-CORE-005", "執行 `python3 scripts/agentctl.py secrets move` 預覽，經使用者同意後 --yes 把秘密搬到 ~/.config/<專案>/secrets.env"),
     "sync:deny": ("RULE-CORE-017", "執行 `python3 scripts/agentctl.py sync` 補上 .claude/settings.json 的框架 deny 清單"),
     "guard:bash": ("RULE-CORE-017", "執行 `python3 scripts/agentctl.py sync` 補上 Bash 守門 hook；被擋下的指令照訊息改寫或問使用者（SPEC-021）"),
     "review_guard:timeout": ("RULE-CODE-071", "HTTP 呼叫加 timeout=…，重試與輪詢加次數與總時間上限"),
@@ -85,6 +85,9 @@ CHECKS: dict[str, tuple[str, str]] = {
     "review_guard:graph_ignore": ("RULE-ARCH-013", "在 .graphifyignore 加上 vendor/（或 web/vendor/）、node_modules/、site-packages/、.venv/"),
     "check:typecheck": ("RULE-CODE-002", "補上參數與回傳值的型別註記，執行 [commands] typecheck（mypy --strict）"),
     "ruff:except": ("RULE-CODE-032", "捕捉具體的例外，記 WARNING／ERROR 後上拋或回傳明確失敗，不要 except: pass"),
+    "ruff:log_format": ("RULE-CODE-005", "log 用參數格式：logger.info(\"user=%s\", uid)，不要 f-string（G004）"),
+    "commit:left_out": ("RULE-CODE-031", "範圍外還有改動時，確認是否屬於同一個改動，是的話一起提交（--paths 加上它們）"),
+    "guard:mcp": ("RULE-SEC-041", "執行 python3 scripts/agentctl.py sync 補上 MCP confirm hook；confirm=true 由使用者在確認框按下（ADR-017）"),
     "ruff:print": ("RULE-CODE-004", "改用模組 logger；只有 entrypoints 可以 print"),
     "ruff:private": ("RULE-CODE-028", "改呼叫公開介面，或把需要的函式改成公開並寫說明"),
     "ruff:injection": ("RULE-SEC-024", "SQL 用參數化或 ORM，識別字無法參數化時先跳脫並寫明原因；不要 shell=True"),
@@ -119,7 +122,7 @@ PREFIX_TO_CHECK: dict[str, str] = {
 # ruff codes the new-project config enables -> check names above (SPEC-010 R2)
 RUFF_CODE_TO_CHECK = {"BLE001": "ruff:except", "S110": "ruff:except", "S112": "ruff:except", "E722": "ruff:except",
                       "T201": "ruff:print", "T203": "ruff:print", "SLF001": "ruff:private",
-                      "S608": "ruff:injection", "S602": "ruff:injection"}
+                      "S608": "ruff:injection", "S602": "ruff:injection", "G004": "ruff:log_format"}
 
 
 def ruff_rule_lines(output: str) -> list[str]:
@@ -176,7 +179,7 @@ def hits_file(root: Path) -> Path | None:
 
 
 def data_dir(root: Path) -> Path | None:
-    """Resolve DATA_DIR from the environment or the project's `.env` (framework scripts only).
+    """Resolve DATA_DIR for framework scripts (kept for callers; `fw_log.data_dir` is the one reader).
 
     Args:
         root: Project root directory.
@@ -184,16 +187,9 @@ def data_dir(root: Path) -> Path | None:
     Returns:
         Absolute DATA_DIR, or None when it is not configured.
     """
-    data_dir = os.environ.get("DATA_DIR", "")
-    env_file = root / ".env"
-    if not data_dir and env_file.exists():
-        for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
-            if line.strip().startswith("DATA_DIR="):
-                data_dir = line.split("=", 1)[1].strip().strip('"').strip("'")
-    if not data_dir:
-        return None
-    path = Path(data_dir).expanduser()
-    return path if path.is_absolute() else root / path
+    import fw_log  # noqa: E402  (same folder)
+
+    return fw_log.data_dir(root)
 
 
 def log_rule_hits(root: Path, rule_ids: list[str], source: str) -> int:

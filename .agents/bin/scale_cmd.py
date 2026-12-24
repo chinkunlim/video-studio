@@ -131,8 +131,8 @@ def print_downgrade(root: Path, config: dict, current: str, target: str) -> list
     tasks = active_tasks(root)
     if tasks:
         print(msg("scale.active_tasks"))
-        for t in tasks:
-            print(msg("scale.task_line", id=t.get("id"), title=t.get("title"), scale=t.get("scale_at_create", current)))
+        for task in tasks:
+            print(msg("scale.task_line", id=task.get("id"), title=task.get("title"), scale=task.get("scale_at_create", current)))
     return stale
 
 

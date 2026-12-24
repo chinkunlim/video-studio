@@ -8,7 +8,7 @@
 - **RULE-CODE-002**：Python 每個函數的參數與回傳值都要有型別註記，`src/` 以 `mypy --strict`（`[commands] typecheck`）檢查。[檢查：check:typecheck]
 - **RULE-CODE-003**：會主動拋出的例外要寫 `Raises:`／`@throws`（型別與觸發條件）。[檢查：review_guard:raises]
 - **RULE-CODE-004**：只有 `entrypoints` 可以 `print`（給使用者看的結果），其他層一律用模組 logger（`[quality] print_allowed_layers` 可調整）。[檢查：ruff:print]
-- **RULE-CODE-005**：log 用參數格式（`logger.info("user=%s", uid)`），訊息寫「發生什麼＋關鍵 id＋結果」；例外在處理處用 `logger.exception(...)`，不可吞掉。[人工]
+- **RULE-CODE-005**：log 用參數格式（`logger.info("user=%s", uid)`），訊息寫「發生什麼＋關鍵 id＋結果」；例外在處理處用 `logger.exception(...)`，不可吞掉。[檢查：ruff:log_format]
 - **RULE-CODE-006**：log 禁止記錄 API key、token、密碼與完整個資；檔案內容只記檔名與大小。[檢查：review_guard:log_secret]
 - **RULE-CODE-007**：需求模糊時先列出假設與取捨並詢問，不默默猜（Think Before Coding）。[人工]
 - **RULE-CODE-008**：只寫解決問題所需的最少程式碼，不寫「未來可能用到」的抽象與設定（Simplicity First）。[人工]

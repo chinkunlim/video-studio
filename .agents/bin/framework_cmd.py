@@ -181,6 +181,7 @@ def to_external(source: str, yes: bool) -> int:
     if not yes:
         print(t("framework.confirm_external", ROOT, source=f' --source "{source}"' if source else ""))
         return 0
+    forget_commit()  # ADR-019: the switch is the user's choice of source; its first fetch records the commit
     try:
         cached = launcher().ensure_framework(ROOT, source=source)
     except (RuntimeError, OSError) as exc:  # LaunchError (a RuntimeError) lives in the launcher module
@@ -215,6 +216,17 @@ def to_vendored(yes: bool) -> int:
     prune_lock(drop=False)
     print(t("framework.vendored_done", ROOT))
     return 0
+
+
+def forget_commit() -> None:
+    """Drop `framework_commit` from the lock, so the next fetch from a new source records its own (ADR-019)."""
+    path = ROOT / installer.LOCK_RELATIVE_PATH
+    if not path.is_file():
+        return
+    data = installer.read_lock(ROOT)
+    if data.pop("framework_commit", None) is not None:
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        logger.info("framework_commit cleared for a new source")
 
 
 def prune_lock(drop: bool) -> None:

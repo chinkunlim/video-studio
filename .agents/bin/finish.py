@@ -130,7 +130,9 @@ def git(*args: str) -> str:
     Returns:
         Trimmed standard output.
     """
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
+    import gitrun  # noqa: E402  (framework library: the one git runner)
+
+    return gitrun.out(ROOT, *args)
 
 
 ALWAYS_BLOCKING = ("open", "in_progress", "handed_off")

@@ -7,7 +7,7 @@ Purpose:
 
     - `autosave` (Claude Code PreCompact / SessionEnd hook): the transcript, secrets masked, into
       `.agents/conversations/` (one file per session, overwritten), a WIP snapshot in the
-      worktree's git folder, and a short summary in `docs/history/` (tracked by git).
+      worktree's git folder, and a short summary in `docs/history/` (local only, ignored by git: ADR-022).
     - `wip` / `history`: read by `status --brief` and by `closeout`.
     - `bundle`: everything a successor needs, in `DATA_DIR/handover/<project>-<date>/`.
 
@@ -49,8 +49,9 @@ def _git(root: Path, *args: str) -> str:
     Returns:
         Standard output.
     """
-    res = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
-    return res.stdout.strip() if res.returncode == 0 else ""
+    import gitrun  # noqa: E402  (framework library: the one git runner)
+
+    return gitrun.out(root, *args)
 
 
 def wip_path(root: Path) -> Path:
@@ -182,7 +183,7 @@ def summary_markdown(snap: dict, title: str) -> str:
 
 
 def write_history(root: Path, name: str, agent: str, summary: str, source: str) -> Path | None:
-    """Write a summary to `docs/history/` (tracked) and keep `INDEX.md` one row per summary (R13).
+    """Write a summary to `docs/history/` (local only, ADR-022) and keep `INDEX.md` one row per summary (R13).
 
     Args:
         root: Project root.
@@ -196,7 +197,7 @@ def write_history(root: Path, name: str, agent: str, summary: str, source: str) 
     """
     if not (root / "docs").is_dir():
         return None
-    import conversations  # noqa: E402  (same folder: secret masking)
+    import transcripts as conversations  # noqa: E402  (framework library: transcript reading and masking)
 
     folder = root / "docs" / "history"
     path = folder / f"{name}.md"
@@ -243,7 +244,7 @@ def autosave(root: Path, event: str, data: dict) -> list[str]:
     Returns:
         Lines describing what was written.
     """
-    import conversations  # noqa: E402
+    import transcripts as conversations  # noqa: E402
     import project_config  # noqa: E402
 
     agent = "claude-code" if data.get("transcript_path") else project_config.resolve_agent_identity("", "", root=root)[0]
@@ -262,6 +263,7 @@ def autosave(root: Path, event: str, data: dict) -> list[str]:
     records_io.atomic_write(folder / f"{name}-transcript.md",
                             f"# Transcript — `{agent}`\n\n- **來源**：{origin}\n- **事件**：{event}\n\n---\n\n" + conversations.redact(text or "（沒有取得對話內容）") + "\n")
     records_io.atomic_write(folder / f"{name}-summary.md", conversations.redact(summary))
+    conversations.secure_folder(folder)  # folder 700, files 600
     history = write_history(root, name, agent, summary, event)
     logger.info("autosave event=%s session=%s", event, session)
     return [f"💾 已保存 {name}（逐字稿、WIP 快照" + ("、docs/history 摘要" if history else "") + "）"]
@@ -276,9 +278,9 @@ def data_dir(root: Path) -> Path:
     Returns:
         The absolute data folder.
     """
-    import rule_registry  # noqa: E402  (owns the .env reader for framework scripts)
+    import fw_log  # noqa: E402  (the framework's one DATA_DIR reader)
 
-    found = rule_registry.data_dir(root)
+    found = fw_log.data_dir(root)
     return found if found else (root.parent.parent / "projects-data" / root.name).resolve()
 
 

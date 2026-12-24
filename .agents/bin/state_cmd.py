@@ -117,9 +117,10 @@ def status_value(kind_name: str, value: str) -> str:
             raise StateError(f"ISSUE 狀態只能是 {', '.join(ISSUE_STATUS)}")
         return ISSUE_STATUS[value.lower()]
     allowed = {"adr": ("Proposed", "Accepted", "Deprecated", "Superseded"), "spec": ("Draft", "Approved", "Implemented", "Deprecated")}
-    if not value.startswith(allowed[kind_name]):
-        raise StateError(f"{kind_name.upper()} 狀態只能是 {', '.join(allowed[kind_name])}")
-    return value
+    for word in allowed[kind_name]:  # any case works: `accepted`, `ACCEPTED`, `Superseded by ADR-013`
+        if value.lower().startswith(word.lower()):
+            return word + value[len(word):]
+    raise StateError(f"{kind_name.upper()} 狀態只能是 {', '.join(allowed[kind_name])}（大小寫不拘）")
 
 
 def set_header_status(path: Path, value: str) -> None:
@@ -204,6 +205,20 @@ def list_rows(kind_name: str) -> str:
     return "\n".join(" | ".join(cell.strip() for cell in row[:3]) for row in rows)
 
 
+def default_title(slug: str, symptom: str) -> str:
+    """A readable title when `--title` was not given: the first clause of the symptom, else the slug.
+
+    Args:
+        slug: The record's English slug.
+        symptom: `--symptom` text, possibly empty.
+
+    Returns:
+        At most 60 characters.
+    """
+    first = re.split(r"[，。；;,.\n]", symptom.strip(), maxsplit=1)[0].strip()
+    return (first or slug.replace("-", " "))[:60]
+
+
 def new_record(kind_name: str, rest: list[str]) -> int:
     """Create an ADR or ISSUE through `tracker_cli.py`, then apply `--status` when given.
 
@@ -222,10 +237,13 @@ def new_record(kind_name: str, rest: list[str]) -> int:
     known, passthrough = parser.parse_known_args(rest)
     passthrough += ["--summary", known.symptom] if known.symptom else []
     passthrough += ["--prevention", known.test] if known.test else []
-    if kind_name == "issue" and "--code-refs" not in passthrough:  # the index row names the code, not TODO
+    if "--title" not in passthrough:  # never leave a placeholder title in the index (ISSUE-061)
+        passthrough += ["--title", default_title(known.slug, known.symptom)]
+    if "--code-refs" not in passthrough:  # the index row names the code, not TODO
         import records_audit  # noqa: E402
 
-        text = " ".join(passthrough[i + 1] for i, a in enumerate(passthrough[:-1]) if a in ("--cause", "--fix"))
+        fields = ("--cause", "--fix") if kind_name == "issue" else ("--decision", "--consequences", "--summary")
+        text = " ".join(passthrough[i + 1] for i, a in enumerate(passthrough[:-1]) if a in fields)
         refs = records_audit.code_paths(text, ROOT)
         passthrough += ["--code-refs", "、".join(f"`{r}`" for r in refs)] if refs else []
     status = known.status
