@@ -87,7 +87,7 @@ def adr_code_problems(root: Path) -> list[tuple[str, str]]:
         root: Project root.
 
     Returns:
-        `(ADR-NNN, pattern)` pairs; `pattern` is `TODO` / `（空白）` for an unfilled column. Patterns
+        `(ADR-NNN, pattern)` pairs; `pattern` is `TODO` / `（空白）` / `（沒有路徑）` for an unfilled column. Patterns
         outside the repository (`~/…`) are skipped.
     """
     index = root / "docs" / "adr" / "DECISIONS.md"
@@ -100,6 +100,9 @@ def adr_code_problems(root: Path) -> list[tuple[str, str]]:
     for adr, _title, _status, code in adr_links.ROW_RE.findall(index.read_text(encoding="utf-8")):
         if code.strip() in ("", "-", "TODO"):
             problems.append((adr, code.strip() or "（空白）"))
+            continue
+        if not adr_links.patterns_of(code):  # ISSUE-061: prose with no path says nothing about the code
+            problems.append((adr, "（沒有路徑）"))
             continue
         for pattern in adr_links.patterns_of(code):
             outside = pattern.startswith(("~", "/"))  # e.g. ~/.claude/skills: not in this repository
@@ -123,6 +126,27 @@ def code_paths(text: str, root: Path | None = None) -> list[str]:
     """
     found = list(dict.fromkeys(PATH_RE.findall(text)))
     return [p for p in found if root is None or (root / p).exists()]
+
+
+PLACEHOLDER_TITLE = "未命名紀錄"  # what `adr new` / `issue new` write when no --title is given
+
+
+def untitled_rows(root: Path) -> list[str]:
+    """ADR and ISSUE index rows still carrying the placeholder title (ISSUE-061).
+
+    Args:
+        root: Project root.
+
+    Returns:
+        `ADR-NNN` / `ISSUE-NNN` ids, ADRs first.
+    """
+    found: list[str] = []
+    for rel in ("docs/adr/DECISIONS.md", "docs/known-issues/KNOWN_ISSUES.md"):
+        index = root / rel
+        if index.is_file():
+            pattern = rf"^\| \[((?:ADR|ISSUE)-\d{{3}})\][^\n]*\| {PLACEHOLDER_TITLE} \|"
+            found += re.findall(pattern, index.read_text(encoding="utf-8"), re.M)
+    return found
 
 
 def issue_index_problems(root: Path) -> list[str]:

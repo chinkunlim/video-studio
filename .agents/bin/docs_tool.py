@@ -46,7 +46,11 @@ INTENTS: list[tuple[str, str]] = [
     ("暫停這個任務、等我測試", f'{A} task defer|wait-user TASK-NNN --reason "..."'),
     ("結束對話、收工、手工、今天先這樣", f"先更新所有 md（session-closeout skill），再 {A} closeout --agent <名字> --goal ... --next ... "
      "--habit project:…／template:…／check:…／skill:<名稱>:…／conflict:…"),
-    ("推上去、推送並等 CI", f"先列出未推送的 commit 並確認，同意後 {A} commit --push --wait-ci（推送後等 CI 結果）"),
+    ("發版並更新、發版並更新各專案（母版）", f"（在母版）{A} release ship --yes → python3 scripts/update_all.py 預覽 → "
+     "--apply --yes（只在本機 commit）→ 列出各專案待推送的 commit，使用者同意後才推送"),
+    ("更新各專案、更新所有專案的框架（母版）", "（在母版）python3 scripts/update_all.py 先預覽，同意後 --apply --yes；"
+     "--only／--exclude 選專案，lifecycle = paused／archived 的專案自動略過"),
+    ("推上去、推送、推送並等 CI", f"先列出未推送的 commit 並確認，同意後 {A} commit --push --wait-ci（推送後等 CI 結果）"),
     ("出版本、專案完成了", f"{A} finish（依規模檢查完成定義；成功只印 ❌ 與統計，--verbose 列出全部）"),
     ("發版前先檢查、發版會不會過", f"{A} release preflight（幾秒內列出所有快速檢查的問題；不跑測試、不升版）"),
     ("發版、出新版", f"{A} release prepare --bump <patch|minor|major>（= finish --tag：快速檢查 → 測試（同一份程式碼已通過就沿用）→ 升版 → 本機 tag）"),
@@ -352,11 +356,48 @@ def print_help(words: str) -> None:
         words: Optional filter; rows whose words contain it are shown.
     """
     extra = [(str(i.get("words", "")), str(i.get("command", ""))) for i in load_config(ROOT).get("help", {}).get("intents", [])]
-    rows = [r for r in INTENTS + extra if not words or words in r[0] or words in r[1]]
-    for said, command in rows or INTENTS + extra:
+    table = INTENTS + extra
+    rows = [r for r in table if not words or phrase_matches(words, r)]
+    if words and not rows:  # ISSUE-060: say so, and show only the closest rows instead of the whole table
+        print(t("docs.help_no_match", ROOT, words=words))
+        rows = closest_rows(words, table)
+    for said, command in rows:
         print(f"「{said}」 → {command}")
     if not words:
         print(t('docs.subcommands', ROOT, command=A))
+
+
+def phrase_matches(words: str, row: tuple[str, str]) -> bool:
+    """Whether what the user said matches one row of the help table (ISSUE-060).
+
+    Each phrase in the row (split at 、 and parentheses) matches when it appears in the user's words or the
+    words appear in it; the command text matches on a plain substring.
+
+    Args:
+        words: What the user said.
+        row: `(phrases, command)`.
+
+    Returns:
+        True on a match.
+    """
+    phrases = [p.strip() for p in re.split(r"[、（）()／/]", row[0]) if len(p.strip()) >= 2]
+    return words in row[1] or any(p in words or words in p for p in phrases)
+
+
+def closest_rows(words: str, table: list[tuple[str, str]], limit: int = 5) -> list[tuple[str, str]]:
+    """The rows sharing the most characters with the user's words.
+
+    Args:
+        words: What the user said.
+        table: Help rows.
+        limit: How many to return.
+
+    Returns:
+        Up to `limit` rows with at least one shared character, best first.
+    """
+    wanted = set(words)
+    scored = sorted(((len(wanted & set(said)), index) for index, (said, _cmd) in enumerate(table)), reverse=True)
+    return [table[index] for score, index in scored[:limit] if score > 0]
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -225,8 +225,11 @@ def record_findings(root: Path, known: dict[str, list[Path]]) -> list[Finding]:
                 out.append(Finding("must", "狀態矛盾", rel, f"標「已根治」但{problem}：補上真的存在的測試，或改回「已規避」"))
     for issue in records_audit.issue_index_problems(root):  # an index row that says nothing about the code
         out.append(Finding("suggest", "未填寫", "docs/known-issues/KNOWN_ISSUES.md", f"{issue} 的「相關程式」還是 TODO：寫上根因所在的檔案"))
+    for rid in records_audit.untitled_rows(root):  # ISSUE-061: `adr new` / `issue new` without --title
+        out.append(Finding("suggest", "未填寫", "docs/adr/DECISIONS.md" if rid.startswith("ADR") else
+                           "docs/known-issues/KNOWN_ISSUES.md", f"{rid} 的標題還是「未命名紀錄」：寫上標題"))
     for adr, pattern in records_audit.adr_code_problems(root):  # 相關程式 must point at real files
-        if pattern in ("TODO", "（空白）"):  # a new ADR may not have code yet: a reminder, not a failure
+        if pattern in ("TODO", "（空白）", "（沒有路徑）"):  # a new ADR may not have code yet: a reminder, not a failure
             out.append(Finding("suggest", "未填寫", "docs/adr/DECISIONS.md", f"{adr} 的「相關程式」還沒填：寫上這個決策影響的檔案"))
         else:
             out.append(Finding("must", "斷鏈", "docs/adr/DECISIONS.md", f"{adr} 的「相關程式」寫了 `{pattern}`，但找不到這個檔案：改成實際的路徑"))
