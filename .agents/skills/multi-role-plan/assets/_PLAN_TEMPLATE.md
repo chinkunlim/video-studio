@@ -1,6 +1,6 @@
 # PLAN-{{NUM}}：{{TITLE}}
 
-- **工作規模**：{{SCOPE}}（角色數依規模：feature 不需要、module 3 個、system 11 個）
+- **工作規模**：{{SCOPE}}（角色：工作規模的底線＋依改動建議的角色，SPEC-023；`agentctl roles suggest` 看理由）
 - **任務 / 規格**：{{TASK}} / {{SPEC}}
 - **日期**：{{DATE}}
 - **狀態**：草稿 <!-- 草稿 | 使用者確認 | 實作中 | 完成 -->

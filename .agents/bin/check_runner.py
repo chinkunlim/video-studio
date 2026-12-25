@@ -48,11 +48,13 @@ class GateResult:
         name: Gate name shown to the user.
         returncode: Exit code (0 = passed).
         summary: One line on success; the captured output on failure or with verbose.
+        skipped: Nothing ran because its tools are missing (no `.venv` yet): not a pass (ISSUE-068).
     """
 
     name: str
     returncode: int
     summary: str
+    skipped: bool = False
 
 
 
@@ -254,7 +256,7 @@ def test_gate(args: argparse.Namespace, files: list[str]) -> GateResult:
         return run_gate("tests (--quick)", quick, ROOT, args.verbose)
     command, hints = configured_command("test")
     if not command:
-        return GateResult("tests", 0, "\n".join(["ℹ️ 未設定或無法執行 [commands] test", *hints]))
+        return GateResult("tests", 0, "\n".join(["ℹ️ 未設定或無法執行 [commands] test", *hints]), skipped=bool(hints))
     if args.changed or args.quick:  # same selection as `agentctl test --changed` (SPEC-004 R3.1)
         import shutil
 
@@ -308,6 +310,8 @@ def build_gates(args: argparse.Namespace, files: list[str]) -> list[tuple[str, l
         gates.append(("docs links", [py, str(SCRIPTS / "docs_check.py")]))
     if (SCRIPTS / "spec_trace.py").exists() and (ROOT / "docs" / "specs").is_dir():  # SPEC-003 R4.1
         gates.append(("spec trace", [py, str(SCRIPTS / "spec_trace.py")]))
+    if (SCRIPTS / "roles_cmd.py").exists():  # a kickoff plan from every review role (SPEC-023 R7, ADR-024)
+        gates.append(("kickoff", [py, str(SCRIPTS / "roles_cmd.py"), "kickoff-check"]))
     if (SCRIPTS / "scale_cmd.py").exists():  # files the scale requires + task work scope (SPEC-003 R0.3, R0.7)
         gates.append(("scale", [py, str(SCRIPTS / "scale_cmd.py"), "check"]))
     scanner = SCRIPTS / "scan_compliance.py"
@@ -368,7 +372,7 @@ def run_all(args: argparse.Namespace) -> list[GateResult]:
             result.summary = "\n".join([result.summary, *rules, *hints])
             results.append(result)
         elif hints:
-            results.append(GateResult(name, 0, "\n".join(hints)))
+            results.append(GateResult(name, 0, "\n".join(hints), skipped=True))
     if args.tests:
         results.append(test_gate(args, files))
     if args.extra:  # optional slow tests, never part of a plain check or CI (SPEC-003 R6.4)
@@ -406,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     results = run_all(args)
     failed = [r for r in results if r.returncode != 0]
     if args.json:
-        print(json.dumps({"passed": not failed, "gates": [
+        print(json.dumps({"passed": not failed, "skipped": [r.name for r in results if r.skipped], "gates": [
             {"name": r.name, "returncode": r.returncode, "output": r.summary if r.returncode else ""} for r in results
         ]}, ensure_ascii=False, indent=2))
     else:  # success: only hints and one summary line; failures and --verbose: full output (SPEC-004 R3.2)
@@ -424,7 +428,10 @@ def main(argv: list[str] | None = None) -> int:
             changed = changed_files(ROOT)
             for line in adr_links.hint_lines(ROOT, changed) + path_rules.hint_lines(ROOT, load_config(ROOT), changed):
                 print(line)
-        summary = t("check.summary_failed", ROOT, failed=len(failed), count=len(results)) if failed else t("check.summary_ok", ROOT, count=len(results))
+        skipped = [r.name for r in results if r.skipped]
+        summary = (t("check.summary_failed", ROOT, failed=len(failed), count=len(results)) if failed
+                   else t("check.summary_skipped", ROOT, count=len(results) - len(skipped), names="、".join(skipped)) if skipped
+                   else t("check.summary_ok", ROOT, count=len(results)))
         print(summary)
     return 1 if failed else 0
 

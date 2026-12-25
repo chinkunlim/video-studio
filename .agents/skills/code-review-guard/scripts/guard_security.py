@@ -21,10 +21,13 @@ from __future__ import annotations
 
 import ast
 import logging
-import os
 import re
+import os
 import sys
 from pathlib import Path
+_OWN_LIB = Path(__file__).resolve().parents[3] / "lib"  # skill_support ships with the framework (SPEC-009: or the shared copy)
+sys.path.append(str(_OWN_LIB if _OWN_LIB.is_dir() else Path(os.environ.get("AGENTCTL_FRAMEWORK_DIR", ".")) / "lib"))
+from skill_support import framework_lib  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -33,20 +36,6 @@ CONFIG_CALLERS = {"entrypoints"}
 LOG_METHODS = {"debug", "info", "warning", "warn", "error", "exception", "critical", "log", "fatal"}
 CREDENTIAL_EXTS = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".html", ".htm", ".vue", ".svelte", ".gs"}
 Finding = tuple[str, int, str]
-
-
-def framework_lib(root: Path) -> Path:
-    """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
-
-    Args:
-        root: Project root directory.
-
-    Returns:
-        `root/.agents/lib`, or `$AGENTCTL_FRAMEWORK_DIR/lib` when the project keeps no copy.
-    """
-    own = root / ".agents" / "lib"
-    shared = os.environ.get("AGENTCTL_FRAMEWORK_DIR", "")
-    return own if own.is_dir() or not shared else Path(shared) / "lib"
 
 
 def load_secret_rules(root: Path) -> object | None:

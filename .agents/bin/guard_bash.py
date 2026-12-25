@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`agentctl guard bash` — Claude Code PreToolUse hook that blocks risky Bash commands (SPEC-021, ADR-016).
+"""`agentctl guard bash|mcp|edit` — Claude Code PreToolUse hooks that block or ask about risky tool calls (SPEC-021, ADR-016, ISSUE-066).
 
 Purpose:
     Claude Code sends the tool call as JSON on stdin before running it. This reads
@@ -25,6 +25,7 @@ FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the 
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
 import bash_guard  # noqa: E402
+import guard_paths  # noqa: E402
 from messages import t  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,27 @@ def guard_mcp(text: str) -> int:
     return 0
 
 
+def guard_edit(text: str) -> int:
+    """PreToolUse hook for Edit / Write: changing the guard's own files asks the user (ISSUE-066).
+
+    Args:
+        text: The raw stdin text.
+
+    Returns:
+        Always 0 (ask or pass, never block).
+    """
+    try:
+        data = json.loads(text)
+        params = data.get("tool_input") if isinstance(data, dict) else None
+        path = params.get("file_path") or params.get("notebook_path") if isinstance(params, dict) else None
+        if isinstance(path, str) and guard_paths.is_protected(path):
+            logger.info("guard edit: ask protected file")
+            ask(t("guard.ask_edit", ROOT, path=path))
+    except Exception:  # noqa: BLE001  ADR-016: a broken hook lets the call through
+        logger.exception("guard edit failed; letting the call through")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the hook.
 
@@ -94,8 +116,10 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["mcp"]:
         return guard_mcp(sys.stdin.read())
+    if args[:1] == ["edit"]:
+        return guard_edit(sys.stdin.read())
     if args[:1] != ["bash"]:
-        print("usage: agentctl guard bash|mcp < hook-input.json", file=sys.stderr)
+        print("usage: agentctl guard bash|mcp|edit < hook-input.json", file=sys.stderr)
         return 0
     try:
         command = read_command(sys.stdin.read())

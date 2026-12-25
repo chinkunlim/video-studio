@@ -38,6 +38,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+_OWN_LIB = Path(__file__).resolve().parents[3] / "lib"  # skill_support ships with the framework (SPEC-009: or the shared copy)
+sys.path.append(str(_OWN_LIB if _OWN_LIB.is_dir() else Path(os.environ.get("AGENTCTL_FRAMEWORK_DIR", ".")) / "lib"))
+from skill_support import framework_lib  # noqa: E402
 
 SCRIPT_ROOT = Path(__file__).resolve().parents[4]
 # Markdown files kept up to date by tools (or by the template), not by the session's agent
@@ -55,20 +58,6 @@ def framework_bin(root: Path) -> Path:
         `root/.agents/bin`, or the shared copy's `bin` in external mode.
     """
     return framework_lib(root).parent / "bin"
-
-
-def framework_lib(root: Path) -> Path:
-    """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
-
-    Args:
-        root: Project root directory.
-
-    Returns:
-        `root/.agents/lib`, or `$AGENTCTL_FRAMEWORK_DIR/lib` when the project keeps no copy.
-    """
-    own = root / ".agents" / "lib"
-    shared = os.environ.get("AGENTCTL_FRAMEWORK_DIR", "")
-    return own if own.is_dir() or not shared else Path(shared) / "lib"
 
 
 def find_root() -> Path:  # working directory first: a symlinked skill folder must not decide the root (Refs: ISSUE-004)

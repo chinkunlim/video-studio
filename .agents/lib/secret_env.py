@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 SECRET_NAME_RE = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH)", re.I)
 SAFE_NAMES = {"DATA_DIR", "CREDENTIALS_DIR", "LOG_LEVEL", "APP_ENV"}
+# bundled into the front end on purpose, so they are public and must stay in .env for the build (ISSUE-064)
+PUBLIC_PREFIXES = ("VITE_", "NEXT_PUBLIC_", "EXPO_PUBLIC_", "PUBLIC_", "REACT_APP_")
+PATH_VALUE_RE = re.compile(r"^(~|\.{0,2}/|[A-Za-z]:\\)\S*$|\.(json|pem|p12|key)$")  # a path to a file, not the secret
 SECRETS_FILE = "secrets.env"
 
 
@@ -52,7 +55,8 @@ def secret_keys(env_text: str) -> list[str]:
     """Keys of `.env` lines that hold a secret.
 
     A line counts when its value is not empty and either its name looks like a secret
-    (`…_KEY`, `…TOKEN…`, `PASSWORD`…) or its value matches a known token format.
+    (`…_KEY`, `…TOKEN…`, `PASSWORD`…) or its value matches a known token format. Paths to credential
+    files and front-end variables that are public by design (`VITE_…`, `NEXT_PUBLIC_…`) do not count.
 
     Args:
         env_text: Content of a `.env` file.
@@ -67,7 +71,7 @@ def secret_keys(env_text: str) -> list[str]:
         key, value = (part.strip() for part in line.split("=", 1))
         key = key.removeprefix("export ").strip()
         value = value.strip('"').strip("'")
-        if not value or key in SAFE_NAMES:
+        if not value or key in SAFE_NAMES or key.startswith(PUBLIC_PREFIXES) or PATH_VALUE_RE.search(value):
             continue
         if SECRET_NAME_RE.search(key) or any(re.search(pattern, value) for pattern, _ in SECRET_PATTERNS):
             found.append(key)

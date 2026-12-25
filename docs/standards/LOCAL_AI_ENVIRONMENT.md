@@ -95,7 +95,7 @@ graphify --version
 - FastAPI、三個入口、OpenAPI 三重記錄、MCP 與本機防護的規則見 [`web/fastapi_mcp.md`](web/fastapi_mcp.md)（RULE-WEB-001～035）；不可信任的內容見 RULE-AI-002。
 - **Open WebUI 原生安裝**（這台電腦）：
   - MCP（管理員）：⚙ 設定 → 管理員 → Integrations → External Tool Servers → MCP (Streamable HTTP)，URL `http://127.0.0.1:<HTTP_PORT>/mcp`，Auth 選 None。
-  - OpenAPI 工具伺服器（一般使用者）：⚙ 設定 → Integrations → Tools → ➕，URL `http://127.0.0.1:<HTTP_PORT>`；由瀏覽器呼叫，`.env` 的 `HTTP_ALLOWED_ORIGINS` 要有 `http://127.0.0.1:8080`（預設已有）。
+  - OpenAPI 工具伺服器（一般使用者）：⚙ 設定 → Integrations → Tools → ➕，URL `http://127.0.0.1:<HTTP_PORT>`；由瀏覽器呼叫，`.env` 的 `HTTP_ALLOWED_ORIGINS` 要加上 `http://127.0.0.1:8080`（新專案預設是空的，ADR-020）。
   - 母版自己的總控台（Hub）預設**不**開放其他網頁寫入（ADR-020）：要讓 Open WebUI 呼叫 Hub，啟動時加 `--allow-origin http://127.0.0.1:8080`，或設定 `TEMPLATE_UI_ALLOW_ORIGINS=http://127.0.0.1:8080`。
   - 對話時用支援工具呼叫的模型（例如 `qwen2.5`）。
 - **測試**：TestClient 測 API（含 Host / Origin 防護）、`mcp.Client(build_mcp_server(...))` 在記憶體中測 MCP 工具；接上真實工具後至少實際呼叫一次（例如 `opencode mcp list` 顯示 connected）。

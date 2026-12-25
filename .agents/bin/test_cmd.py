@@ -65,9 +65,12 @@ def run_tests(changed: bool) -> dict:
         `{"ok", "selected", "total", "mode", "reason", "failed", "seconds", "output"}`.
     """
     base, hints = check_runner.configured_command("test")
+    if not base and hints:  # a test command is set but its tools are missing: nothing ran, so not a pass (ISSUE-068)
+        return {"ok": False, "selected": 0, "total": 0, "mode": "none", "reason": t("tests.not_run", ROOT),
+                "failed": [], "seconds": 0.0, "output": "\n".join(hints)}
     if not base:
         return {"ok": True, "selected": 0, "total": 0, "mode": "none", "reason": "未設定 [commands] test",
-                "failed": [], "seconds": 0.0, "output": "\n".join(hints)}
+                "failed": [], "seconds": 0.0, "output": ""}
     total = len(test_select.test_modules(ROOT))
     selection = test_select.Selection(None, "full", "跑全部測試", total)
     if changed:
@@ -140,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if result["ok"] else 1
     if not result["ok"] or args.verbose:
         print(result["output"].rstrip()[-6000:])
-    mark = "✅ 測試通過" if result["ok"] else "❌ 測試失敗"
+    mark = "✅ 測試通過" if result["ok"] else ("❌ 沒有執行測試" if result["mode"] == "none" else "❌ 測試失敗")
     failed = t("tests.failed_suffix", ROOT, count=len(result["failed"])) if result["failed"] else ""
     print(t("tests.result", ROOT, mark=mark, reason=result["reason"], seconds=result["seconds"], failed=failed))
     return 0 if result["ok"] else 1

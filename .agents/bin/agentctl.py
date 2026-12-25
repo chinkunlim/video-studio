@@ -30,7 +30,8 @@ Sub-commands:
     scale     Project scale: show / set feature|module|system (scale_cmd.py, ADR-006)
     skill     Skill drafts from closeout: list / promote <name> (skill_cmd.py)
     resource  Scaffold a resource through every layer: resource new <name> (resource_new.py)
-    plan      Multi-role plan docs/plans/NNN-*.md for module/system work (multi-role-plan skill)
+    plan      Multi-role plan docs/plans/NNN-*.md: --kickoff (every role) or module/system work (multi-role-plan skill)
+    roles     Review roles: list / suggest (which roles to look from) / kickoff-check (roles_cmd.py, SPEC-023)
     ci        GitHub Actions result of HEAD; --wait waits for it (ci_status.py, read-only)
     inventory Feature inventory docs/architecture/FEATURES.md (feature_inventory.py)
     release   preflight / prepare / push / publish / ship (release_tag.py; push and publish need --yes)
@@ -90,7 +91,8 @@ FORWARDED = {
     "release": (SCRIPTS / "release_tag.py", "用 CHANGELOG 建立 GitHub Release；release push 一次推送分支與 tag 並等 CI（預設預覽，--yes 需使用者同意）"),
     "skill": (SCRIPTS / "skill_cmd.py", "skill 草稿：list / promote <名稱>（先檢查可併入的 skill 與常駐上限；--yes 需使用者同意）"),
     "resource": (SCRIPTS / "resource_new.py", "產生資源：HTTP＋MCP＋網頁＋服務＋測試一次建立（resource new <名稱>）"),
-    "plan": (SKILLS / "multi-role-plan" / "scripts" / "new_plan.py", "多角色計畫 docs/plans/NNN-*.md（--scope module|system）"),
+    "plan": (SKILLS / "multi-role-plan" / "scripts" / "new_plan.py", "多角色計畫 docs/plans/NNN-*.md（--kickoff 全部角色；--scope module|system 底線＋建議角色）"),
+    "roles": (SCRIPTS / "roles_cmd.py", "審查角色：列出全部角色；suggest 依改動建議要從哪些角色分析；kickoff-check（SPEC-023）"),
     "ci": (SCRIPTS / "ci_status.py", "目前 commit 的 GitHub Actions 結果（--wait 等到結束；只讀）"),
     "records": (SCRIPTS / "records_cmd.py", "重複的紀錄編號：check / renumber <檔案>（平行工作合併後，SPEC-011）"),
     "framework": (SCRIPTS / "framework_cmd.py", "框架的位置與執行框架腳本：path / exec <腳本>（SPEC-009）"),
@@ -493,7 +495,10 @@ def scale_error() -> str:
 
 def print_help() -> None:
     """Print the list of sub-commands."""
-    print(__doc__.split("Usage:")[0].strip())
+    template = (ROOT / "src" / "project_template").is_dir()  # external projects share the template's scripts
+    missing = {name for name, (script, _desc) in FORWARDED.items() if not script.exists() or (name == "probe" and not template)}  # ISSUE-071
+    lines = __doc__.split("Usage:")[0].strip().splitlines()
+    print("\n".join(line for line in lines if line.split()[:1] == [] or line.split()[0] not in missing or not line.startswith("    ")))
     print("\nUsage: python3 scripts/agentctl.py <sub-command> [options]   (<sub-command> --help for details)")
 
 

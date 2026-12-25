@@ -70,7 +70,7 @@ def missing_scenarios(spec_id: str) -> list[str]:
 
 
 def linked_plans(spec_id: str) -> list[str]:
-    """Unfinished plans whose header names the spec.
+    """Unfinished plans whose `**任務 / 規格**` line names the spec (a mention elsewhere does not count, ISSUE-072).
 
     Args:
         spec_id: `SPEC-NNN`.
@@ -81,7 +81,8 @@ def linked_plans(spec_id: str) -> list[str]:
     plans = []
     for path in sorted((ROOT / "docs" / "plans").glob("[0-9][0-9][0-9]-*.md")):
         head = "\n".join(path.read_text(encoding="utf-8").splitlines()[:8])
-        if spec_id in head and "完成" not in re.sub(r"<!--.*?-->", "", head.split("**狀態**", 1)[-1].splitlines()[0]):
+        linked = re.search(rf"\*\*任務 / 規格\*\*：.*\b{re.escape(spec_id)}\b", head)  # ISSUE-072: not a mere mention
+        if linked and "完成" not in re.sub(r"<!--.*?-->", "", head.split("**狀態**", 1)[-1].splitlines()[0]):
             plans.append(path.name[:3])
     return plans
 

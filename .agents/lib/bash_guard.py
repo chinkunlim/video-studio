@@ -17,6 +17,8 @@ import re
 import shlex
 from dataclasses import dataclass
 
+import guard_paths  # noqa: E402  (same folder: ISSUE-066 checks)
+
 logger = logging.getLogger(__name__)
 
 PUNCT = ";&|()<>"
@@ -204,6 +206,8 @@ def _git_verdict(args: list[str], fragment: str) -> Verdict:
     if any(item.lower().startswith("core.hookspath") for item in settings):
         return Verdict("block", "RULE-CORE-010", "guard.blocked_hooks", fragment)
     sub, sub_args = (rest[0], rest[1:]) if rest else ("", [])
+    if guard_paths.hooks_path_change(rest):  # ISSUE-066: `git config core.hooksPath x` turns hooks off for good
+        return Verdict("block", "RULE-CORE-010", "guard.blocked_hooks", fragment)
     if sub == "commit" and any(a == "--no-verify" or "n" in _short_flags(a) for a in sub_args):
         return Verdict("block", "RULE-CORE-010", "guard.blocked_hooks", fragment)
     if sub != "push":
@@ -313,6 +317,29 @@ def judge_words(words: list[str]) -> Verdict:
         return Verdict("ask", "RULE-CORE-010", "guard.ask_push", fragment)
     if _wide_delete(name, args):
         return Verdict("ask", "", "guard.ask_destructive", fragment)
+    return _extra_verdict(words, name, args, fragment)
+
+
+def _extra_verdict(words: list[str], name: str, args: list[str], fragment: str) -> Verdict:
+    """ISSUE-066: the guard's own files, secret files, uploads and GitHub writes ask the user.
+
+    Args:
+        words: The simple command as written.
+        name: Program name after `normalize()`.
+        args: Its arguments.
+        fragment: The command text for the message.
+
+    Returns:
+        An ask verdict, or PASS.
+    """
+    if guard_paths.touches_protected(words, name):
+        return Verdict("ask", "RULE-CORE-017", "guard.ask_protected", fragment)
+    if guard_paths.reads_secret(words):
+        return Verdict("ask", "RULE-CORE-005", "guard.ask_secret", fragment)
+    if guard_paths.uploads(name, args):
+        return Verdict("ask", "RULE-CORE-017", "guard.ask_upload", fragment)
+    if guard_paths.github_write(name, args):
+        return Verdict("ask", "RULE-CORE-010", "guard.ask_github", fragment)
     return PASS
 
 

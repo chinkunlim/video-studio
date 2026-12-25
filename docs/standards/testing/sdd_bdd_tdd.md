@@ -31,8 +31,8 @@
 | 工作規模 | 判斷條件（符合任一即是） | 流程 |
 |---|---|---|
 | `feature` | 只動一個模組內部；不改 API、資料結構、對外入口；修 bug、內部重構 | TDD；是 bug 就寫 ISSUE |
-| `module` | 新增功能；改 API、資料結構或 MCP 工具；動到兩個以上模組 | SDD → BDD → TDD；3 個角色計畫（PM、QA、資安）；有架構取捨寫 ADR |
-| `system` | 新增或拆分模組；改分層、部署、安裝更新、存取模式；要發版 | `module` 的全部 ＋ 11 個角色計畫與審核、完成定義（`agentctl finish`） |
+| `module` | 新增功能；改 API、資料結構或 MCP 工具；動到兩個以上模組 | SDD → BDD → TDD；角色計畫：底線（產品範圍、測試、資安）＋ `roles suggest` 建議的角色；有架構取捨寫 ADR |
+| `system` | 新增或拆分模組；改分層、部署、安裝更新、存取模式；要發版 | `module` 的全部 ＋ system 底線角色（ADR-006 的 11 個角色，併入角色目錄）＋建議角色的計畫與審核、完成定義（`agentctl finish`） |
 
 - **防止低報**：`agentctl check` 的 `scale` 關卡比對任務卡開始後的實際改動。標 `feature` 卻改到 API、資料結構、MCP 工具、對外入口或兩個以上模組，要求改標規模或寫明理由。
 - **專案底線不變**：在 `system` 專案裡做 `feature` 工作只是流程變輕；資安、測試、文件聯動照常檢查。
@@ -53,6 +53,7 @@
    - **不強制**引入 Cucumber / Gherkin 等額外框架；直接將每個場景對應為 `tests/` 中的 `unittest` / `pytest` 測試函式（可用註解或 docstring 標註對應場景）。
 3. **TDD（紅綠重構）**：依序把 BDD 場景轉成失敗測試（RED）→ 最小實作（GREEN）→ 清理重構與 `code-review-guard`（REFACTOR）。
 4. `system` 另外在動工前做多角色計畫，完成時跑 `agentctl finish` 檢查完成定義。
+5. 專案開工（不論規模）先寫全部 25 個角色的啟動計畫：`agentctl plan "<專案名> 啟動計畫" --kickoff`（ADR-024，`check` 的 `kickoff` 項）。
 
 ---
 

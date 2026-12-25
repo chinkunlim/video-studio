@@ -15,36 +15,27 @@ import os
 import re
 from pathlib import Path
 
-from project_config import SECRET_PATTERNS
+import redaction  # the shared masking rules (ISSUE-067)
 
 logger = logging.getLogger(__name__)
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()
 
-EXTRA_REDACTIONS = [
-    (r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[EMAIL]"),
-    (r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key)\b(\s*[:=]\s*)\S+", r"\1\2[REDACTED]"),
-    (r"(?i)\bBearer\s+[A-Za-z0-9._-]{16,}", "Bearer [REDACTED]"),
-]
 TOOL_TEXT_LIMIT = 400
 ANTIGRAVITY_BRAIN = Path.home() / ".gemini" / "antigravity" / "brain"
 PROJECT_SCAN_BYTES = 300_000
 
 
 def redact(text: str) -> str:
-    """Mask secrets, tokens, passwords and e-mail addresses.
+    """Mask secrets, tokens, passwords and e-mail addresses (shared rules: `redaction.py`, ISSUE-067).
 
     Args:
-        text: Raw text.
+        text: Transcript text.
 
     Returns:
-        Text with sensitive values replaced by `[REDACTED]` / `[EMAIL]`.
+        The text with credentials as `[REDACTED]` and addresses as `[EMAIL]`.
     """
-    for pattern, _label in SECRET_PATTERNS:
-        text = re.sub(pattern, "[REDACTED]", text)
-    for pattern, replacement in EXTRA_REDACTIONS:
-        text = re.sub(pattern, replacement, text)
-    return text
+    return redaction.redact(text, mark="[REDACTED]")
 
 
 def claude_project_dir(root: Path = ROOT) -> Path:

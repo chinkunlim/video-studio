@@ -34,6 +34,8 @@ FRAMEWORK_FOLDERS = (".agents/lib", ".agents/bin", ".agents/hooks", "docs/standa
 FRAMEWORK_FILES = ("scripts/agentctl.py", ".agents/skills/catalog.json", ".graphifyignore")
 # Files in those folders that belong to the template as a project, not to the framework.
 PROJECT_OWNED = {"docs/standards/PROJECT_RULES.md"}
+# Scripts only the template itself uses; projects never receive them (ISSUE-071). `update` removes old copies.
+TEMPLATE_ONLY = {".agents/bin/probe_cmd.py"}
 
 
 def load_catalog(template_root: Path) -> dict[str, dict]:
@@ -120,7 +122,7 @@ def framework_file_map(template_root: Path, skills: list[str]) -> dict[str, Path
         skill_dir = template_root / ".agents" / "skills" / name
         for f in _iter_files(skill_dir):
             mapping[f.relative_to(template_root).as_posix()] = f
-    for rel in PROJECT_OWNED:
+    for rel in PROJECT_OWNED | TEMPLATE_ONLY:
         mapping.pop(rel, None)
     return mapping
 

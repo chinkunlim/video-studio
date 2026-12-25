@@ -22,10 +22,13 @@ from __future__ import annotations
 import argparse
 from datetime import date
 import logging
-import os
 from pathlib import Path
 import re
+import os
 import sys
+_OWN_LIB = Path(__file__).resolve().parents[3] / "lib"  # skill_support ships with the framework (SPEC-009: or the shared copy)
+sys.path.append(str(_OWN_LIB if _OWN_LIB.is_dir() else Path(os.environ.get("AGENTCTL_FRAMEWORK_DIR", ".")) / "lib"))
+from skill_support import framework_lib, tr  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -49,38 +52,6 @@ KINDS = {
     "adr": {"folder": "docs/adr", "index": "DECISIONS.md", "header": ADR_INDEX_HEADER, "fallback": FALLBACK_ADR, "prefix": "ADR"},
     "issue": {"folder": "docs/known-issues", "index": "KNOWN_ISSUES.md", "header": ISSUE_INDEX_HEADER, "fallback": FALLBACK_ISSUE, "prefix": "ISSUE"},
 }
-
-
-def tr(key: str, **values: object) -> str:
-    """A framework message in the project's language (SPEC-017, ROADMAP R-10).
-
-    Args:
-        key: Message key in `.agents/lib/messages.py`.
-        **values: Values for the message's fields.
-
-    Returns:
-        The message text (run from the project root, so its language setting applies).
-    """
-    lib = str(framework_lib(Path.cwd()))
-    if lib not in sys.path:
-        sys.path.insert(0, lib)
-    import messages  # type: ignore
-
-    return str(messages.t(key, Path.cwd(), **values))
-
-
-def framework_lib(root: Path) -> Path:
-    """Folder of the framework library: the project's own `.agents/lib`, else the shared copy (SPEC-009 R1.4).
-
-    Args:
-        root: Project root directory.
-
-    Returns:
-        `root/.agents/lib`, or `$AGENTCTL_FRAMEWORK_DIR/lib` when the project keeps no copy.
-    """
-    own = root / ".agents" / "lib"
-    shared = os.environ.get("AGENTCTL_FRAMEWORK_DIR", "")
-    return own if own.is_dir() or not shared else Path(shared) / "lib"
 
 
 def find_root() -> Path:

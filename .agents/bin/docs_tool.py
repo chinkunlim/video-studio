@@ -77,7 +77,9 @@ INTENTS: list[tuple[str, str]] = [
     ("發 GitHub Release", f"{A} release vX.Y.Z（先預覽；使用者同意且 tag 已推送後加 --yes）"),
     ("文件連結對不對、文件聯動檢查", f"{A} docs check（必須修的項目沒清完，closeout 不會執行）"),
     ("規格的場景都有測試嗎（spec trace）", f"{A} spec trace（測試 docstring 標 @spec SPEC-NNN Sx）"),
-    ("寫計畫、多角色計畫", f'{A} plan "<標題>" --scope <module|system> --task TASK-NNN'),
+    ("寫計畫、多角色計畫", f'{A} plan "<標題>" --scope <module|system> --task TASK-NNN（角色＝底線＋建議，--roles 再加）'),
+    ("啟動計畫、開工計畫、全部角色分析、從所有專業角度分析", f'{A} plan "<專案名> 啟動計畫" --kickoff（全部 25 個角色；每個專案一定要有，check 的 kickoff 項）'),
+    ("要從哪些角色分析、從哪些專業角度看、建議角色、審查角色", f'{A} roles suggest --changed --text "<描述>"（或 --task TASK-NNN；★ 是底線，其餘由使用者決定）；全部角色：{A} roles'),
     ("啟用 skill 草稿", f"{A} skill list；{A} skill promote <名稱>（先預覽，使用者同意後 --yes）"),
     ("整理回饋", "（在母版）python3 scripts/hub.py feedback-consolidate"),
     ("刪掉測試檔", f'{A} commit --reason "<為什麼刪>" --refs ISSUE-NNN'),
@@ -91,6 +93,22 @@ INTENTS: list[tuple[str, str]] = [
     ("框架移出專案、框架模式、external、vendored、切回複製進專案",
      "python3 scripts/agentctl.py framework mode external|vendored（預設預覽，--yes 執行；external 用 ~/.cache/agentctl/<版本>/）"),
     ("結案前稽核、對話紀錄有沒有漏記 ADR 或 ISSUE", "python3 scripts/agentctl.py framework exec audit_project_integrity.py（--fix 補建；agentctl finish 會自動執行）"),
+    ("建立新專案、開新專案、新建專案（母版）", "（在母版）python3 scripts/init_project.py --target <資料夾> --with api,db（--list-skills 看可選 skill；新專案自動有 25 角色的啟動計畫）；也可以在總控台或 MCP create_project 建立"),
+    ("遷移舊專案、把舊專案搬進新結構（母版）", "（在母版）python3 scripts/migrate_project.py --from <舊專案> --target <新資料夾>（舊專案不動；之後在新專案用 legacy-migration skill 分批遷移）"),
+    ("遷移進度、遷移做到哪", f"{A} migration（--verify 驗收是否完全符合新結構）"),
+    ("秘密在 .env、移動秘密、API key 放哪", f"{A} secrets check；{A} secrets move 先預覽，使用者同意後 --yes（搬到 ~/.config/<專案>/secrets.env，ADR-018）"),
+    ("回退更新、更新壞了想退回（母版）", "（在母版）python3 scripts/update_all.py --revert（預覽要退回哪些更新 commit）→ --revert --apply（用新的 commit 退回，不改寫歷史）"),
+    ("專案健康、哪個專案要處理、CI 紅燈、落後幾版（母版）", "（在母版）python3 scripts/hub.py start 開總控台看「健康」欄（落後版本、CI、卡住、生命週期）；MCP project_overview 也有同樣欄位"),
+    ("取消工作、停掉跑太久的工作（母版）", "（在母版）總控台工作列的「取消」按鈕；MCP cancel_job；HTTP POST /api/job/cancel（每步另有 30 分鐘逾時）"),
+    ("建立隔離環境、裝套件環境、沒有 .venv", f"{A} setup --install（--check 只檢查）"),
+    ("同步 Agent 設定、重新產生 CLAUDE.md", f"{A} sync（由 AGENTS.md 與 project.toml 產生 CLAUDE.md、GEMINI.md、skills 連結與權限設定）"),
+    ("從母版更新這個專案的框架", f"{A} update --from <母版路徑>（專案改過的檔案另存 .template，不覆蓋）"),
+    ("目錄樹、PROJECT_TREE 不同步", f"{A} tree（--check 只比對）"),
+    ("依賴圖、分層違規", f"{A} graph（寫 GRAPH_REPORT.md）"),
+    ("功能盤點、FEATURES.md", f"{A} inventory（--check 只比對）"),
+    ("模組地圖、MODULES.md、這個模組做什麼", f"{A} modules（--check 只比對）"),
+    ("新增資源、一次建立 API＋MCP＋網頁", f"{A} resource new <名稱>（HTTP、MCP、網頁、服務、測試一次建立）"),
+    ("誰改的、Agent 溯源", f"{A} audit（更新／查詢 Agent 溯源報告）"),
     ("環境怪怪的、換電腦了", f"{A} doctor --fix"),
     ("讀某一節規格或決策", f"{A} docs show SPEC-NNN R1.2 / ADR-NNN / RULE-CORE-001"),
     ("規範體檢", f"{A} docs lint（--semantic 產生語意建議報告）"),
@@ -359,7 +377,7 @@ def print_help(words: str) -> None:
         words: Optional filter; rows whose words contain it are shown.
     """
     extra = [(str(i.get("words", "")), str(i.get("command", ""))) for i in load_config(ROOT).get("help", {}).get("intents", [])]
-    table = INTENTS + extra
+    table = visible_rows(INTENTS, ROOT) + extra
     if not words:  # the few intents used every day first (third review: 26 commands, 5-6 daily intents)
         print(t("docs.help_common", ROOT))
         for phrase in COMMON_INTENTS:
@@ -367,7 +385,7 @@ def print_help(words: str) -> None:
             if row:
                 print(f"  「{row[0]}」 → {row[1]}")
         print(t("docs.help_all", ROOT))
-    rows = [r for r in table if not words or phrase_matches(words, r)]
+    rows = sorted((r for r in table if phrase_matches(words, r)), key=lambda r: match_rank(words, r)) if words else table
     if words and not rows:  # ISSUE-060: say so, and show only the closest rows instead of the whole table
         print(t("docs.help_no_match", ROOT, words=words))
         rows = closest_rows(words, table)
@@ -375,6 +393,36 @@ def print_help(words: str) -> None:
         print(f"「{said}」 → {command}")
     if not words:
         print(t('docs.subcommands', ROOT, command=A))
+
+
+def visible_rows(rows: list[tuple[str, str]], root: Path) -> list[tuple[str, str]]:
+    """Rows to show in this project: rows marked （母版） only where the template's own code exists (ISSUE-069).
+
+    Args:
+        rows: Help rows.
+        root: Project root.
+
+    Returns:
+        The rows, without template-only ones outside the template.
+    """
+    template = (root / "src" / "project_template").is_dir()
+    return [row for row in rows if template or "（母版）" not in row[0]]
+
+
+def match_rank(words: str, row: tuple[str, str]) -> int:
+    """Sort key: an exact phrase first, then a phrase containing the words, then a match in the command only.
+
+    Args:
+        words: What the user said.
+        row: `(phrases, command)`.
+
+    Returns:
+        0, 1 or 2.
+    """
+    phrases = [p.strip() for p in re.split(r"[、（）()／/]", row[0]) if len(p.strip()) >= 2]
+    if words in phrases:
+        return 0
+    return 1 if any(p in words or words in p for p in phrases) else 2
 
 
 def phrase_matches(words: str, row: tuple[str, str]) -> bool:

@@ -186,6 +186,7 @@ def ship(argv: list[str]) -> int:
 
 
 URGENT_RE = re.compile(r"^###\s*Security|\bsecurity\b|\bbreaking\b|\bCVE-\d", re.I | re.M)
+CODE_SUFFIXES = (".py", ".js", ".ts", ".tsx", ".go", ".rs", ".gs", ".sh")
 CADENCE_DAYS = 7
 
 
@@ -212,6 +213,25 @@ def cadence_note(root: Path, now: float | None = None) -> str:
     return t("release.cadence_hint", ROOT, tag=tag, days=int(days), weekly=CADENCE_DAYS)
 
 
+def growth_note(root: Path) -> str:
+    """How much code was added since the last release, for the weekly review (fourth review: long-term cost).
+
+    Args:
+        root: Project root.
+
+    Returns:
+        One line with added / removed lines and new files in code files, or "" without a tag or changes.
+    """
+    tag = git("describe", "--tags", "--abbrev=0")
+    if not tag:
+        return ""
+    stat = git("diff", "--numstat", f"{tag}..HEAD", "--", *[f"*{s}" for s in CODE_SUFFIXES])
+    rows = [line.split("\t") for line in stat.splitlines() if line.count("\t") == 2 and line.split("\t")[0].isdigit()]
+    added, removed = sum(int(r[0]) for r in rows), sum(int(r[1]) for r in rows)
+    new_files = len(git("diff", "--name-only", "--diff-filter=A", f"{tag}..HEAD", "--", *[f"*{s}" for s in CODE_SUFFIXES]).split())
+    return t("release.growth", ROOT, tag=tag, added=added, removed=removed, files=new_files) if rows else ""
+
+
 def with_cadence(run: Callable[[list[str]], int]) -> Callable[[list[str]], int]:
     """Print the release-cadence hint before a release verb runs (ADR-023).
 
@@ -230,9 +250,9 @@ def with_cadence(run: Callable[[list[str]], int]) -> Callable[[list[str]], int]:
         Returns:
             The verb's exit code.
         """
-        note = cadence_note(ROOT)
-        if note:
-            print(note, flush=True)  # before the verb's own subprocess output
+        for note in (cadence_note(ROOT), growth_note(ROOT)):
+            if note:
+                print(note, flush=True)  # before the verb's own subprocess output
         return run(rest)
 
     return wrapped

@@ -422,6 +422,7 @@ def unattributed_commit_issues(root: Path) -> list[str]:
 
     The handoff board no longer changes on every commit, so the old "commits skipped the board"
     check (SPEC-003 R1.9) is replaced by its purpose: every commit carries an `Agent:` trailer.
+    Commits authored by a bot (`dependabot[bot]`, merged on GitHub) are left out: they cannot use agentctl.
 
     Args:
         root: Project root directory.
@@ -433,9 +434,10 @@ def unattributed_commit_issues(root: Path) -> list[str]:
         return []
     tag = _git_out(root, "describe", "--tags", "--abbrev=0")
     span = [f"{tag}..HEAD"] if tag else ["-n", "50", "HEAD"]
-    log = _git_out(root, "log", "--no-merges", "--format=%h%x1f%B%x1e", *span)
-    missing = [entry.split("\x1f", 1)[0].strip() for entry in log.split("\x1e")
-               if "\x1f" in entry and not re.search(r"^Agent:\s*\S", entry.split("\x1f", 1)[1], re.M)]
+    log = _git_out(root, "log", "--no-merges", "--format=%h%x1f%an%x1f%B%x1e", *span)
+    rows = [entry.strip().split("\x1f", 2) for entry in log.split("\x1e") if entry.count("\x1f") >= 2]
+    missing = [sha for sha, author, body in rows  # bots (Dependabot PRs merged on GitHub) cannot use agentctl; Refs: ISSUE-065
+               if not author.endswith("[bot]") and not re.search(r"^Agent:\s*\S", body, re.M)]
     if not missing:
         return []
     return [f"有 {len(missing)} 個 commit 沒有用 `agentctl commit` 提交（缺 Agent: 署名：{', '.join(missing[:5])}）；之後請改用 `agentctl commit`。"]

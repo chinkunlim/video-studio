@@ -13,36 +13,30 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import sys
 import uuid
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+import redaction  # same folder: the shared masking rules (ISSUE-067)
+
 logger = logging.getLogger(__name__)
 
 LOG_FILE = "agentctl.log"
 LOG_FORMAT = "%(asctime)s %(levelname)s run=%(run_id)s %(script)s %(name)s: %(message)s"
-_SECRET_RE = re.compile(
-    r"AIza[0-9A-Za-z_-]{20,}|[0-9]{8,10}:AA[0-9A-Za-z_-]{30,}|gh[opsu]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}"
-    r"|(?<![A-Za-z0-9])sk-(?:ant-|proj-)?[0-9A-Za-z_-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[abposr]-[0-9A-Za-z-]{10,}"
-)
-_ASSIGNED_RE = re.compile(r"(?i)\b((?:api[_-]?key|token|secret|password|passwd|authorization)\s*[=:]\s*)(\S+)")
-_BEARER_RE = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 _CONFIGURED = False
 
 
 def redact(text: str) -> str:
-    """Mask credential-looking values in a log message.
+    """Mask credentials and e-mail addresses in a log message (shared rules: `redaction.py`, ISSUE-067).
 
     Args:
         text: The message.
 
     Returns:
-        The message with known token formats, `key=value` secrets and bearer tokens replaced by `***`.
+        The masked message.
     """
-    text = _BEARER_RE.sub(r"\1***", _SECRET_RE.sub("***", text))  # bearer first: `Authorization: Bearer x`
-    return _ASSIGNED_RE.sub(lambda m: m.group(0) if m.group(2).startswith(("Bearer", "bearer")) else m.group(1) + "***", text)
+    return redaction.redact(text)
 
 
 class _ContextFilter(logging.Filter):

@@ -52,6 +52,9 @@ GUARD_COMMAND = 'python3 "$CLAUDE_PROJECT_DIR/scripts/agentctl.py" guard bash'
 GUARD_LABEL = "hooks.PreToolUse: agentctl guard bash"
 MCP_GUARD_COMMAND = 'python3 "$CLAUDE_PROJECT_DIR/scripts/agentctl.py" guard mcp'  # ADR-017: confirm=true asks
 MCP_GUARD_LABEL = "hooks.PreToolUse: agentctl guard mcp"
+EDIT_GUARD_COMMAND = 'python3 "$CLAUDE_PROJECT_DIR/scripts/agentctl.py" guard edit'  # ISSUE-066: editing the guard asks
+EDIT_GUARD_LABEL = "hooks.PreToolUse: agentctl guard edit"
+EDIT_MATCHER = "Edit|Write|MultiEdit|NotebookEdit"
 
 
 def has_guard_hook(settings: dict) -> bool:
@@ -83,7 +86,7 @@ def _has_hook(entries: list, command: str) -> bool:
 
 
 def merge_guard_hook(settings: dict) -> bool:
-    """Add the framework Bash guard and MCP confirm hooks once, keeping the user's own hooks (SPEC-021 R8, ADR-017).
+    """Add the framework Bash guard, MCP confirm and Edit guard hooks once, keeping the user's own hooks (SPEC-021 R8, ADR-017, ISSUE-066).
 
     Args:
         settings: Parsed `.claude/settings.json` (changed in place).
@@ -93,7 +96,7 @@ def merge_guard_hook(settings: dict) -> bool:
     """
     entries = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
     added = False
-    for matcher, command in (("Bash", GUARD_COMMAND), ("mcp__.*", MCP_GUARD_COMMAND)):
+    for matcher, command in (("Bash", GUARD_COMMAND), ("mcp__.*", MCP_GUARD_COMMAND), (EDIT_MATCHER, EDIT_GUARD_COMMAND)):
         if not _has_hook(entries, command):
             entries.append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
             added = True
@@ -170,4 +173,5 @@ def missing_deny(settings: dict, project: str) -> list[str]:
     hooks = settings.get("hooks")
     entries = hooks.get("PreToolUse", []) if isinstance(hooks, dict) else []
     missing += [] if _has_hook(entries, GUARD_COMMAND) else [GUARD_LABEL]
-    return missing + ([] if _has_hook(entries, MCP_GUARD_COMMAND) else [MCP_GUARD_LABEL])
+    missing += [] if _has_hook(entries, MCP_GUARD_COMMAND) else [MCP_GUARD_LABEL]
+    return missing + ([] if _has_hook(entries, EDIT_GUARD_COMMAND) else [EDIT_GUARD_LABEL])

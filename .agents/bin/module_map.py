@@ -81,6 +81,34 @@ def record_texts(root: Path) -> dict[str, str]:
     return texts
 
 
+def test_texts(root: Path) -> dict[str, str]:
+    """Each test file's name and text.
+
+    Args:
+        root: Project root.
+
+    Returns:
+        `test_x.py` -> file text (empty when there is no `tests/` folder).
+    """
+    return {p.name: p.read_text(encoding="utf-8", errors="replace") for p in sorted((root / "tests").glob("test_*.py"))}
+
+
+def tests_for(rel: Path, tests: dict[str, str]) -> str:
+    """The test files that import or run a module (tests are named after specs, so this is the way to find them).
+
+    Args:
+        rel: Repo-relative module path.
+        tests: Output of `test_texts()`.
+
+    Returns:
+        Up to four file names joined by 、, or "-" when none mention it.
+    """
+    stem = re.escape(rel.stem)
+    pattern = re.compile(rf"\b(?:import|from)\s+[\w.]*\b{stem}\b|[/\"']{re.escape(rel.name)}\b")
+    found = [name for name, text in tests.items() if pattern.search(text)]
+    return "、".join(f.removesuffix(".py") for f in found[:4]) + ("…" if len(found) > 4 else "") if found else "-"
+
+
 def render(root: Path) -> str:
     """Build the module map.
 
@@ -90,9 +118,9 @@ def render(root: Path) -> str:
     Returns:
         The Markdown text.
     """
-    texts = record_texts(root)
+    texts, tests = record_texts(root), test_texts(root)
     lines = [t("modules.title", root), "", t("modules.intro", root), "",
-             "| 模組 | 用途 | 相關紀錄 |", "|---|---|---|"]
+             "| 模組 | 用途 | 相關紀錄 | 測試 |", "|---|---|---|---|"]
     unlinked = 0
     for rel in modules(root):
         name = rel.as_posix()
@@ -100,7 +128,7 @@ def render(root: Path) -> str:
         refs = [rid for rid, text in texts.items() if pattern.search(text)]
         unlinked += not refs
         shown = "、".join(refs[:8]) + ("…" if len(refs) > 8 else "") if refs else "⚠️ 沒有紀錄"
-        lines.append(f"| `{name}` | {purpose(root / rel)} | {shown} |")
+        lines.append(f"| `{name}` | {purpose(root / rel)} | {shown} | {tests_for(rel, tests)} |")
     lines += ["", t("modules.summary", root, total=len(modules(root)), unlinked=unlinked)]
     return "\n".join(lines) + "\n"
 
