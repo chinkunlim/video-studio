@@ -20,12 +20,14 @@ Transcript sources (automatic, newest first; the agent's own tool is tried first
 
 Usage:
     python3 scripts/agentctl.py conversations list
-    python3 scripts/agentctl.py conversations prune --before 2026-12-31
+    python3 scripts/agentctl.py conversations prune --before 2026-12-31          # preview
+    python3 scripts/agentctl.py conversations prune --older-than 90 --yes      # delete (the user confirms)
+    python3 scripts/agentctl.py conversations redact --yes                     # re-mask with today's rules
 """
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import re
@@ -45,8 +47,9 @@ from transcripts import (  # noqa: E402  (shared with handover.py; keeps the imp
     started_at,
 )
 
-__all__ = ["detect_transcript", "list_summaries", "main", "prune", "read_transcript", "record_paths", "redact",
-           "started_at", "write_record"]
+__all__ = ["detect_transcript", "keep_days", "list_summaries", "main", "old_records", "prune", "read_transcript",
+           "record_paths", "redact", "redact_records", "started_at", "write_record"]
+KEEP_DAYS = 90  # ISSUE-078: the user's choice; `[conversations] keep_days` in .agents/project.toml overrides it
 FOLDER = ROOT / ".agents" / "conversations"
 
 
@@ -102,6 +105,33 @@ def list_summaries(limit: int | None = None) -> list[Path]:
     return files[:limit] if limit else files
 
 
+def keep_days(config: dict) -> int:
+    """How many days of conversation records to keep (ISSUE-078).
+
+    Args:
+        config: The project's settings.
+
+    Returns:
+        `[conversations] keep_days`, else 90.
+    """
+    try:
+        return int(config.get("conversations", {}).get("keep_days", KEEP_DAYS))
+    except (TypeError, ValueError):
+        return KEEP_DAYS
+
+
+def old_records(before: str) -> list[Path]:
+    """Conversation records dated before a day.
+
+    Args:
+        before: Date `YYYY-MM-DD`; files whose name starts with an earlier date count.
+
+    Returns:
+        The files, oldest first.
+    """
+    return [path for path in sorted(FOLDER.glob("*.md")) if path.name[:10] < before] if FOLDER.exists() else []
+
+
 def prune(before: str) -> int:
     """Delete conversation records dated before `before` (e.g. when the project is finished).
 
@@ -112,11 +142,26 @@ def prune(before: str) -> int:
         Number of deleted files.
     """
     removed = 0
-    for path in sorted(FOLDER.glob("*.md")) if FOLDER.exists() else []:
-        if path.name[:10] < before:
-            path.unlink()
-            removed += 1
+    for path in old_records(before):
+        path.unlink()
+        removed += 1
     return removed
+
+
+def redact_records() -> int:
+    """Mask saved records again with the current rules (records saved before ISSUE-076 missed some formats).
+
+    Returns:
+        Number of files that changed.
+    """
+    changed = 0
+    for path in sorted(FOLDER.glob("*.md")) if FOLDER.exists() else []:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        cleaned = redact(text)
+        if cleaned != text:
+            path.write_text(cleaned, encoding="utf-8")
+            changed += 1
+    return changed
 
 
 def handover_command(args: argparse.Namespace) -> int:
@@ -166,8 +211,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="本機對話紀錄（逐字稿 + 摘要，不進 git）")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="列出摘要（新的在前）")
-    p_prune = sub.add_parser("prune", help="刪除某日期之前的對話紀錄")
-    p_prune.add_argument("--before", required=True, help="YYYY-MM-DD")
+    p_prune = sub.add_parser("prune", help="刪除舊的對話紀錄（預設只預覽；--yes 才刪，需使用者確認）")
+    when = p_prune.add_mutually_exclusive_group(required=True)
+    when.add_argument("--before", help="YYYY-MM-DD")
+    when.add_argument("--older-than", type=int, metavar="DAYS", help="超過幾天的紀錄（保留期預設 90 天）")
+    p_prune.add_argument("--yes", action="store_true", help="真的刪除")
+    p_redact = sub.add_parser("redact", help="用目前的遮蔽規則重新遮蔽既有紀錄（ISSUE-078）")
+    p_redact.add_argument("--yes", action="store_true", help="真的改寫（預設只算有幾個檔案會變）")
     p_auto = sub.add_parser("autosave", help="hook 用：保存逐字稿、WIP 快照與 docs/history 摘要（SPEC-011）")
     p_auto.add_argument("--event", default="manual", help="PreCompact、SessionEnd 或 manual")
     p_bundle = sub.add_parser("bundle", help="專案交接包：DATA_DIR/handover/<專案>-<日期>/（SPEC-011）")
@@ -176,10 +226,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd in ("autosave", "bundle"):
         return handover_command(args)
     if args.cmd == "prune":
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.before):
+        before = args.before or (datetime.now() - timedelta(days=args.older_than)).strftime("%Y-%m-%d")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", before):
             print(t('conversations.bad_date', ROOT), file=sys.stderr)
             return 1
-        print(t('conversations.pruned', ROOT, count=prune(args.before)))
+        if not args.yes:  # ISSUE-078: deleting is permanent; show first, the user confirms `--yes`
+            print(t('conversations.prune_preview', ROOT, count=len(old_records(before)), before=before))
+            return 0
+        print(t('conversations.pruned', ROOT, count=prune(before)))
+        return 0
+    if args.cmd == "redact":
+        if not args.yes:
+            changed = sum(1 for p in FOLDER.glob("*.md") if redact(p.read_text(encoding="utf-8", errors="replace"))
+                          != p.read_text(encoding="utf-8", errors="replace")) if FOLDER.exists() else 0
+            print(t('conversations.redact_preview', ROOT, count=changed))
+            return 0
+        print(t('conversations.redacted', ROOT, count=redact_records()))
         return 0
     for path in list_summaries():
         print(path.relative_to(ROOT).as_posix())

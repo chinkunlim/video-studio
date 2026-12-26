@@ -60,8 +60,7 @@ def fetch_runs(root: Path, sha: str) -> list[dict] | None:
     Returns:
         Run dicts, or None when `gh` failed (not logged in, no remote, ...).
     """
-    res = subprocess.run(["gh", "run", "list", "--commit", sha, "--json", FIELDS], cwd=root,
-                         capture_output=True, text=True, check=False)
+    res = netcheck.run_gh(["run", "list", "--commit", sha, "--json", FIELDS], root)  # time-limited (ISSUE-078)
     if res.returncode != 0:  # network trouble is retried by wait_for (ISSUE-025); other errors too, until the deadline
         kind = "network" if netcheck.is_network_error(res.stderr) else "gh"
         logger.warning("gh run list failed (%s): %s", kind, res.stderr.strip()[-200:])

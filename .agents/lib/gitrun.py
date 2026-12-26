@@ -12,6 +12,9 @@ import subprocess
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+NETWORK = {"fetch", "pull", "push", "ls-remote", "clone"}  # ISSUE-078: these wait on the network
+NETWORK_TIMEOUT = 60  # seconds before a network git command gives up
+LOCAL_TIMEOUT = 300
 
 
 def out(root: Path, *args: str, strip: bool = True) -> str:
@@ -23,12 +26,17 @@ def out(root: Path, *args: str, strip: bool = True) -> str:
         strip: Strip surrounding whitespace (False keeps the exact text, e.g. diffs).
 
     Returns:
-        Standard output, or "" when git fails or is missing.
+        Standard output, or "" when git fails, is missing or times out.
     """
+    timeout = NETWORK_TIMEOUT if args and args[0] in NETWORK else LOCAL_TIMEOUT
     try:
-        res = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False, errors="replace")
+        res = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False, errors="replace",
+                             timeout=timeout)
     except OSError:
         logger.warning("git is not available")
+        return ""
+    except subprocess.TimeoutExpired:  # a dead network must not hang the command (ISSUE-078)
+        logger.warning("git %s gave up after %s s", args[:1], timeout)
         return ""
     if res.returncode != 0:
         logger.debug("git %s failed: %s", args[:1], res.stderr.strip()[-200:])

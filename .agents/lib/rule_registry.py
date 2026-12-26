@@ -70,6 +70,7 @@ CHECKS: dict[str, tuple[str, str]] = {
     "doctor:secrets_in_env": ("RULE-CORE-005", "執行 `python3 scripts/agentctl.py secrets move` 預覽，經使用者同意後 --yes 把秘密搬到 ~/.config/<專案>/secrets.env"),
     "sync:deny": ("RULE-CORE-017", "執行 `python3 scripts/agentctl.py sync` 補上 .claude/settings.json 的框架 deny 清單"),
     "guard:bash": ("RULE-CORE-017", "執行 `python3 scripts/agentctl.py sync` 補上 Bash 守門 hook；被擋下的指令照訊息改寫或問使用者（SPEC-021）"),
+    "guard:edit": ("RULE-CORE-017", "執行 `python3 scripts/agentctl.py sync` 補上 Edit 守門 hook（matcher Edit|Write|MultiEdit|NotebookEdit）；修改守門檔案時跳出的確認框由使用者按"),
     "review_guard:timeout": ("RULE-CODE-071", "HTTP 呼叫加 timeout=…，重試與輪詢加次數與總時間上限"),
     "review_guard:offline_test": ("RULE-TEST-001", "單元測試改讀 tests/fixtures/ 的樣本；需要網路的測試移到 tests/e2e/"),
     "review_guard:raises": ("RULE-CODE-003", "在 docstring 加 Raises:，寫明例外型別與觸發條件"),

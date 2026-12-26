@@ -104,8 +104,9 @@ def published_tags() -> set[str] | None:
     """
     if not shutil.which("gh"):
         return None
-    res = subprocess.run(["gh", "release", "list", "--limit", "100", "--json", "tagName", "-q", ".[].tagName"],
-                         cwd=ROOT, capture_output=True, text=True, check=False)
+    import netcheck  # noqa: E402  (gh with a time limit, ISSUE-078)
+
+    res = netcheck.run_gh(["release", "list", "--limit", "100", "--json", "tagName", "-q", ".[].tagName"], ROOT)
     return set(res.stdout.split()) if res.returncode == 0 else None
 
 
@@ -364,7 +365,12 @@ def main(argv: list[str] | None = None) -> int:
         fh.write(notes)
     flag = latest_flag(tag, git("tag", "--list", "v*").split("\n"))
     cmd = ["gh", "release", "create", tag, "--title", tag, "--notes-file", fh.name, flag]
-    res = subprocess.run(cmd, cwd=ROOT, check=False)
+    try:
+        res = subprocess.run(cmd, cwd=ROOT, check=False, timeout=300)  # ISSUE-078: never hang on the network
+    except subprocess.TimeoutExpired:
+        print(t("release.publish_timeout", ROOT, tag=tag))
+        Path(fh.name).unlink(missing_ok=True)
+        return 1
     Path(fh.name).unlink(missing_ok=True)
     logger.info("gh release create %s %s -> %s", tag, flag, res.returncode)
     if flag == "--latest=false":

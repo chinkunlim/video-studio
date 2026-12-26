@@ -23,7 +23,6 @@ import os
 import re
 import shutil
 import stat
-import subprocess
 import sys
 from pathlib import Path
 
@@ -170,8 +169,9 @@ def github_visibility() -> str:
     """
     if not shutil.which("gh"):
         return ""
-    res = subprocess.run(["gh", "repo", "view", "--json", "visibility", "--jq", ".visibility"],
-                         cwd=ROOT, capture_output=True, text=True, check=False)
+    import netcheck  # noqa: E402  (gh with a time limit, ISSUE-078)
+
+    res = netcheck.run_gh(["repo", "view", "--json", "visibility", "--jq", ".visibility"], ROOT, timeout=20)
     return res.stdout.strip().lower() if res.returncode == 0 else ""
 
 

@@ -40,7 +40,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
@@ -345,7 +345,14 @@ def reminders(config: dict) -> list[str]:
     if parked:
         lines.append(f"暫停或等使用者驗收的任務：{', '.join(parked)}")
     if records:
-        lines.append(f"本機對話紀錄 {records} 個檔案：確認不再需要後 `agentctl conversations prune --before <日期>`")
+        import conversations  # noqa: E402  (same folder: retention, ISSUE-078)
+        from project_config import load_config  # noqa: E402
+
+        days = conversations.keep_days(load_config(ROOT))
+        cutoff = (date.today() - timedelta(days=days)).isoformat()
+        old = len(conversations.old_records(cutoff))
+        lines.append(f"本機對話紀錄 {records} 個檔案" + (f"，{old} 個超過 {days} 天：先預覽 `agentctl conversations prune "
+                     f"--older-than {days}`，確認後加 --yes" if old else f"（保留 {days} 天）"))
     return lines
 
 

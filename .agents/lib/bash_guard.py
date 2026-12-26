@@ -291,6 +291,22 @@ def _push_consent(words: list[str], argv: list[str]) -> bool:
     return (sub[:1] == ["commit"] and "--push" in sub) or sub[:1] == ["closeout"] or moves_secrets
 
 
+def _changes_project(argv: list[str]) -> bool:
+    """Whether an agentctl command changes the project's own code or deletes records for good (ISSUE-078).
+
+    Args:
+        argv: The command after `normalize()`.
+
+    Returns:
+        True for `redaction adopt --yes` and `conversations prune … --yes`.
+    """
+    name, args = argv[0], argv[1:]
+    if not (PYTHON_RE.fullmatch(name) and any(a.endswith("agentctl.py") for a in args[:1])):
+        return False
+    sub = args[1:]
+    return "--yes" in sub and sub[:2] in (["redaction", "adopt"], ["conversations", "prune"])
+
+
 def judge_words(words: list[str]) -> Verdict:
     """Decide one simple command.
 
@@ -322,6 +338,8 @@ def judge_words(words: list[str]) -> Verdict:
             return verdict
     if _push_consent(words, argv):  # ADR-017: the user confirms in Claude Code's dialog, not the agent
         return Verdict("ask", "RULE-CORE-010", "guard.ask_push", fragment)
+    if _changes_project(argv):  # ISSUE-078: the user confirms in Claude Code's dialog
+        return Verdict("ask", "", "guard.ask_project_code", fragment)
     if _wide_delete(name, args):
         return Verdict("ask", "", "guard.ask_destructive", fragment)
     return _extra_verdict(words, name, args, fragment)

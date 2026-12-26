@@ -457,8 +457,10 @@ def storage_hints(root: Path, template_dir: Path) -> list[str]:
         same = MARKER_RE.sub("", path.read_text(encoding="utf-8")) == (source_dir / path.name).read_text(encoding="utf-8")
         if found.group(1) != template_version and not same:
             rel = path.relative_to(root).as_posix()
+            needs = "（新版 run_status.py 需要同一個套件的 config/redaction.py，agentctl update 會放入）" \
+                if path.name == "run_status.py" else ""  # ISSUE-078
             hints.append(f"ℹ️ {rel} 是母版 v{found.group(1)} 產生的，母版已有 v{template_version} 的新版（不會自動覆蓋）。"
-                         f"比對：diff '{rel}' '{source_dir / path.name}'")
+                         f"比對：diff '{rel}' '{source_dir / path.name}'{needs}")
     return hints
 
 
@@ -578,6 +580,11 @@ def main(argv: list[str] | None = None) -> int:
         print(ruff_hint)
     for hint in storage_hints(ROOT, template_dir):
         print(hint)
+    import log_redaction  # noqa: E402  (ISSUE-078: projects made before log masking)
+
+    placed = log_redaction.place_rules(ROOT, template_dir)
+    if placed:
+        print(t("update.redaction_placed", ROOT, paths=", ".join(x.relative_to(ROOT).as_posix() for x in placed)))
     adopted = adopt_scale(ROOT)
     if adopted:
         print(adopted)
