@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 CONFIG_RELATIVE_PATH = Path(".agents") / "project.toml"
-FRAMEWORK_VERSION = "3.26.1"
+FRAMEWORK_VERSION = "3.26.2"
 # ruff rules new projects enable so the tool, not the agent's memory, enforces them (SPEC-010 R1)
 RUFF_RULES = ("E", "F", "W", "I", "B", "BLE001", "S110", "S112", "E722", "DTZ", "T20", "SLF001",
               "S105", "S106", "S107", "S301", "S506", "S602", "S608", "G004")
@@ -110,6 +110,8 @@ SECRET_PATTERNS = [
     (r"(?:AKIA|ASIA)[0-9A-Z]{16}", "AWS Access Key ID"),
     (r"xox[abposr]-[0-9A-Za-z-]{10,}", "Slack Token"),
     (r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY", "Private Key"),
+    (r"(?<![A-Za-z0-9])[sr]k_live_[0-9A-Za-z]{16,}", "Stripe Live Key"),  # ISSUE-076
+    (r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", "JSON Web Token"),
 ]
 
 

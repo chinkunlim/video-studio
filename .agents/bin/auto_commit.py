@@ -708,6 +708,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description="Agent 署名、版本管理與秘密掃描的本機 Git Commit 工具")
     parser.add_argument("-m", "--message", help="自訂 Commit 標題 (建議 Conventional Commit 格式)")
+    parser.add_argument("positional_message", nargs="?", default=None, metavar="MESSAGE",
+                        help="同 -m：agentctl commit \"fix: …\"（ISSUE-077）")
     parser.add_argument("--type", dest="commit_type", default="", help="強制指定類型 (feat/fix/docs/refactor/test/chore)")
     parser.add_argument("--agent", default="", help="AI Agent 名稱 (如 claude-code / cursor)")
     parser.add_argument("--model", default="", help="AI 模型名稱 (如 claude-opus-5-5)")
@@ -727,7 +729,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--closeout", action="store_true", help="輸出結束對話收尾報告")
     parser.add_argument("--push", action="store_true", help="Commit 後推送至遠端（只有使用者明確同意時才可使用）")
     parser.add_argument("--wait-ci", action="store_true", help="和 --push 一起用：推送後等 CI 結果（agentctl ci --wait）")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.positional_message and args.message:
+        parser.error("-m 和直接給的訊息只能擇一")
+    args.message = args.message or args.positional_message
+    return args
 
 
 def _handle_no_changes(args: argparse.Namespace, config: dict, threshold: int) -> int:

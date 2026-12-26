@@ -30,6 +30,7 @@ ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*=.*")
 PYTHON_RE = re.compile(r"python(\d+(\.\d+)?)?")
 FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
 WIDE_TARGETS = {"", "~", "$HOME", "${HOME}", ".."}  # after stripping trailing `/` and `*`: `/` becomes ""
+VARIABLE_TARGET_RE = re.compile(r"\$\{?\w+\}?/?\*?")  # `rm -rf "$DATA_DIR"`: the folder is unknown here (ISSUE-075)
 HEREDOC_RE = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
 
 
@@ -210,6 +211,8 @@ def _git_verdict(args: list[str], fragment: str) -> Verdict:
         return Verdict("block", "RULE-CORE-010", "guard.blocked_hooks", fragment)
     if sub == "commit" and any(a == "--no-verify" or "n" in _short_flags(a) for a in sub_args):
         return Verdict("block", "RULE-CORE-010", "guard.blocked_hooks", fragment)
+    if guard_paths.discards_work(rest):  # ISSUE-075: reset --hard, branch -D, clean -f …
+        return Verdict("ask", "", "guard.ask_discard", fragment)
     if sub != "push":
         return PASS
     if "--no-verify" in sub_args:
@@ -252,12 +255,14 @@ def _wide_delete(name: str, args: list[str]) -> bool:
         args: Its arguments.
 
     Returns:
-        True for `rm -r` with a target such as `~`, `/`, `$HOME` or `*`.
+        True for `rm -r` with a target such as `~`, `/`, `$HOME`, `*` or a bare variable (`"$DATA_DIR"`).
     """
     if name != "rm":
         return False
     recursive = any(a in ("--recursive",) or _short_flags(a) & {"r", "R"} for a in args)
-    return recursive and any(a.rstrip("/*") in WIDE_TARGETS or a in ("*", "/*", "~/*") for a in args if not a.startswith("-"))
+    targets = [a for a in args if not a.startswith("-")]
+    wide = any(a.rstrip("/*") in WIDE_TARGETS or a in ("*", "/*", "~/*") for a in targets)
+    return recursive and (wide or any(VARIABLE_TARGET_RE.fullmatch(a) for a in targets))
 
 
 def _push_consent(words: list[str], argv: list[str]) -> bool:
@@ -299,6 +304,8 @@ def judge_words(words: list[str]) -> Verdict:
     if not argv:
         return PASS
     name, args, fragment = argv[0], argv[1:], " ".join(argv)[:80]
+    if guard_paths.hooks_env(words):  # ISSUE-075: `GIT_CONFIG_KEY_0=core.hooksPath … git commit`
+        return Verdict("block", "RULE-CORE-010", "guard.blocked_hooks", fragment)
     if (name in SHELLS and _shell_reads_commands(args)) or name == "eval":
         return Verdict("block", "RULE-CORE-017", "guard.blocked_shell", fragment)
     if name == "find":  # `find … -exec sh -c '…' \;` hides the shell in the arguments
@@ -334,7 +341,7 @@ def _extra_verdict(words: list[str], name: str, args: list[str], fragment: str) 
     """
     if guard_paths.touches_protected(words, name):
         return Verdict("ask", "RULE-CORE-017", "guard.ask_protected", fragment)
-    if guard_paths.reads_secret(words):
+    if guard_paths.reads_secret(words) or guard_paths.reads_keychain(name, args):
         return Verdict("ask", "RULE-CORE-005", "guard.ask_secret", fragment)
     if guard_paths.uploads(name, args):
         return Verdict("ask", "RULE-CORE-017", "guard.ask_upload", fragment)

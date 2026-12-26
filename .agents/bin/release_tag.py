@@ -43,6 +43,10 @@ from messages import t  # noqa: E402
 logger = logging.getLogger(__name__)
 
 
+# A release waits up to 30 minutes for CI so `release ship` can publish without a manual step (ISSUE-077)
+RELEASE_CI_TIMEOUT = 1800
+
+
 def git(*args: str) -> str:
     """Run git quietly in the project.
 
@@ -69,6 +73,62 @@ def section_for(changelog: str, version: str) -> str:
     """
     match = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.M | re.S)
     return match.group(1).strip() if match else ""
+
+
+def unpublished_before(tag: str, tags: list[str], published: set[str]) -> list[str]:
+    """Release tags just below `tag` that never got a GitHub Release (ISSUE-077: v3.26.0 failed CI).
+
+    Args:
+        tag: The tag being published.
+        tags: All local tags.
+        published: Tags that already have a GitHub Release.
+
+    Returns:
+        The unpublished tags below `tag`, newest first, up to the last published one.
+    """
+    current = _version(tag)
+    older = sorted((t for t in tags if (v := _version(t)) and current and v < current), key=_version, reverse=True)
+    found = []
+    for item in older:
+        if item in published:
+            break
+        found.append(item)
+    return found
+
+
+def published_tags() -> set[str] | None:
+    """Tags that have a GitHub Release (read-only `gh release list`).
+
+    Returns:
+        The tag names, or None when gh is missing or fails.
+    """
+    if not shutil.which("gh"):
+        return None
+    res = subprocess.run(["gh", "release", "list", "--limit", "100", "--json", "tagName", "-q", ".[].tagName"],
+                         cwd=ROOT, capture_output=True, text=True, check=False)
+    return set(res.stdout.split()) if res.returncode == 0 else None
+
+
+def release_notes(changelog: str, tag: str, tags: list[str], published: set[str] | None) -> str:
+    """The Release notes: this version's section plus those of earlier versions that were never published.
+
+    Args:
+        changelog: CHANGELOG text.
+        tag: The tag being published.
+        tags: All local tags.
+        published: Tags with a GitHub Release (None: unknown, only this version's section).
+
+    Returns:
+        Notes text ("" when this version has no section).
+    """
+    notes = section_for(changelog, tag.lstrip("v"))
+    if not notes or published is None:
+        return notes
+    for older in unpublished_before(tag, tags, published):
+        body = section_for(changelog, older.lstrip("v"))
+        if body:
+            notes += "\n\n" + t("release.unpublished_section", ROOT, tag=older) + "\n\n" + body
+    return notes
 
 
 def _version(tag: str) -> tuple[int, int, int] | None:
@@ -132,7 +192,8 @@ def push_main(argv: list[str]) -> int:
         return 1
     if args.no_wait:
         return 0
-    ci = subprocess.run([sys.executable, str(FW / "bin" / "ci_status.py"), "--wait"], cwd=ROOT, check=False)
+    ci = subprocess.run([sys.executable, str(FW / "bin" / "ci_status.py"), "--wait", "--timeout", str(RELEASE_CI_TIMEOUT)],
+                        cwd=ROOT, check=False)
     if ci.returncode in (3, 4):  # still running, or the status could not be read: not a failure (ISSUE-025)
         state = t("release.ci_running", ROOT) if ci.returncode == 3 else t("release.ci_unreadable", ROOT)
         print(t("release.ci_pending", ROOT, tag=plan["tag"], state=state))
@@ -284,7 +345,8 @@ def main(argv: list[str] | None = None) -> int:
         print(t("release.no_tag", ROOT))
         return 1
     changelog = ROOT / "CHANGELOG.md"
-    notes = section_for(changelog.read_text(encoding="utf-8") if changelog.is_file() else "", tag.lstrip("v"))
+    text = changelog.read_text(encoding="utf-8") if changelog.is_file() else ""
+    notes = release_notes(text, tag, git("tag", "--list", "v*").split("\n"), published_tags())
     if not notes:
         print(t("release.no_section", ROOT, version=tag.lstrip("v")))
         return 1

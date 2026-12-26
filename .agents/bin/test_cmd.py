@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
@@ -118,6 +119,45 @@ def parallel_jobs(asked: int, config: dict, cpus: int | None) -> int:
     return asked or configured or max(1, (cpus or 2) - 2)
 
 
+COVERAGE_TOOL = "coverage==7.18.0"  # the same pin as CI (packs/ci_files.CI_TOOLS)
+
+
+def coverage_commands(root: Path, data_dir: Path) -> list[list[str]]:
+    """The commands CI runs for coverage: tests under coverage, combine, JSON report (ISSUE-077).
+
+    Args:
+        root: Project root.
+        data_dir: Folder for the coverage data, outside the checkout (like `COVERAGE_FILE` in CI).
+
+    Returns:
+        Three commands; the template also measures its framework (`.agents`).
+    """
+    source = "src,.agents" if (root / "src" / "project_template").is_dir() else "src"
+    tool = ["uv", "run", "--with", COVERAGE_TOOL, "coverage"]
+    return [[*tool, "run", f"--source={source}", "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-b"],
+            [*tool, "combine", "-q"], [*tool, "json", "-q", "-o", str(data_dir / "coverage.json")]]
+
+
+def run_coverage(root: Path) -> int:
+    """Run the tests the way CI does — under coverage, data outside the checkout — then the coverage gate.
+
+    Args:
+        root: Project root.
+
+    Returns:
+        0 when the tests and the gate pass, otherwise the failing step's exit code.
+    """
+    with tempfile.TemporaryDirectory(prefix="agentctl-coverage-") as tmp:
+        env = {**os.environ, "COVERAGE_FILE": str(Path(tmp) / ".coverage")}
+        logger.info("coverage run in %s", root)
+        for command in coverage_commands(root, Path(tmp)):
+            code = subprocess.run(command, cwd=root, env=env, check=False).returncode
+            if code:
+                return code
+        gate = [sys.executable, str(FW / "bin" / "coverage_gate.py"), str(Path(tmp) / "coverage.json")]
+        return subprocess.run(gate, cwd=root, check=False).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     """Command-line entry point.
 
@@ -133,7 +173,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verbose", action="store_true", help="成功時也印完整輸出")
     parser.add_argument("--parallel", nargs="?", type=int, const=0, default=None, metavar="N",
                         help="每個測試類別一個程序平行執行（N 預設 [testing] parallel_jobs，否則 CPU 數減 2；SPEC-011）")
+    parser.add_argument("--coverage", action="store_true",
+                        help="照 CI 的方式跑：覆蓋率模式（含子行程）加覆蓋率門檻，較慢（ISSUE-077）")
     args = parser.parse_args(argv)
+    if args.coverage:
+        return run_coverage(ROOT)
     if args.parallel is not None:
         jobs = ["--jobs", str(parallel_jobs(args.parallel, load_config(ROOT), os.cpu_count()))]
         return subprocess.run([*project_python(), str(FW / "bin" / "parallel_tests.py"), *jobs], cwd=ROOT, check=False).returncode

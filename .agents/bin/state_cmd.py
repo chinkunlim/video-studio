@@ -42,6 +42,7 @@ from pathlib import Path
 FW = Path(__file__).resolve().parents[1]  # the framework's .agents folder: the project's own, or a shared copy (SPEC-009)
 ROOT = FW.parent if (FW / "project.toml").is_file() else Path(os.environ.get("AGENTCTL_PROJECT_ROOT") or FW.parent).resolve()  # SPEC-009 R1.1
 sys.path.insert(0, str(FW / "lib"))
+from messages import t  # noqa: E402
 import records_io  # noqa: E402  (atomic writes + records lock, SPEC-011)
 import state_flow  # noqa: E402  (same folder: multi-step flows, SPEC-010)
 
@@ -233,10 +234,13 @@ def new_record(kind_name: str, rest: list[str]) -> int:
     parser.add_argument("slug")
     parser.add_argument("--status", default="")
     parser.add_argument("--symptom", default="")  # SPEC-010 R11: names the help uses; tracker_cli calls them --summary
+    parser.add_argument("--code", dest="code_refs", default="", help="相關程式（逗號分隔的路徑）")
     parser.add_argument("--test", default="")  # and --prevention (--cause and --fix pass through unchanged)
     known, passthrough = parser.parse_known_args(rest)
     passthrough += ["--summary", known.symptom] if known.symptom else []
     passthrough += ["--prevention", known.test] if known.test else []
+    if known.code_refs:  # ISSUE-077: name the code directly
+        passthrough += ["--code-refs", "、".join(f"`{p.strip()}`" for p in known.code_refs.split(",") if p.strip())]
     if "--title" not in passthrough:  # never leave a placeholder title in the index (ISSUE-061)
         passthrough += ["--title", default_title(known.slug, known.symptom)]
     if "--code-refs" not in passthrough:  # the index row names the code, not TODO
@@ -249,6 +253,8 @@ def new_record(kind_name: str, rest: list[str]) -> int:
     status = known.status
     extra = ["--status", status] if kind_name == "issue" and status else []
     res = subprocess.run([sys.executable, str(TRACKER), f"--add-{kind_name}", known.slug, *passthrough, *extra], cwd=ROOT, check=False)
+    if not res.returncode and "--code-refs" not in passthrough:  # ISSUE-077: say so instead of leaving TODO silently
+        print(t("records.code_refs_todo", ROOT, kind=KINDS[kind_name].prefix))
     if res.returncode or kind_name != "adr" or not status or status == "Accepted":
         return res.returncode
     newest = sorted((ROOT / KINDS["adr"].folder).glob(f"[0-9][0-9][0-9]-{known.slug}.md"))[-1]
