@@ -130,3 +130,35 @@ def setup_logging(level: str = "INFO", log_dir: Path | None = None) -> str:
     python = sys.version.split()[0]
     logging.getLogger(__name__).info("run started pid=%s python=%s log_dir=%s", os.getpid(), python, log_dir)
     return run_id
+
+
+# --- added by `agentctl redaction adopt` (ISSUE-078): mask secrets and personal data in every log record ---
+from typing import Any as _Any  # noqa: E402
+
+from .redaction import redact as _redact  # noqa: E402
+
+_PLAIN_RECORD_FACTORY = logging.getLogRecordFactory()
+
+
+def _masked_record(*args: _Any, **kwargs: _Any) -> logging.LogRecord:
+    """Create a log record whose message is already masked by `config/redaction.py`.
+
+    Args:
+        *args: What `logging` passes to the record factory.
+        **kwargs: Same.
+
+    Returns:
+        The record, with its message replaced by the masked text when anything was masked.
+    """
+    record = _PLAIN_RECORD_FACTORY(*args, **kwargs)
+    try:
+        message = record.getMessage()
+    except (TypeError, ValueError):  # a malformed message is left for logging to report
+        return record
+    cleaned = _redact(message)
+    if cleaned != message:
+        record.msg, record.args = cleaned, None
+    return record
+
+
+logging.setLogRecordFactory(_masked_record)
