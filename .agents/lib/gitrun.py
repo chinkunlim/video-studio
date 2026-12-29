@@ -28,17 +28,32 @@ def out(root: Path, *args: str, strip: bool = True) -> str:
     Returns:
         Standard output, or "" when git fails, is missing or times out.
     """
+    result = checked(root, *args, strip=strip)
+    return "" if result is None else result
+
+
+def checked(root: Path, *args: str, strip: bool = True) -> str | None:
+    """Run a git command and tell a failure apart from empty output (ISSUE-079: checks must fail closed).
+
+    Args:
+        root: Repository folder.
+        *args: git arguments.
+        strip: Strip surrounding whitespace.
+
+    Returns:
+        Standard output, or None when git fails, is missing or times out.
+    """
     timeout = NETWORK_TIMEOUT if args and args[0] in NETWORK else LOCAL_TIMEOUT
     try:
         res = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False, errors="replace",
                              timeout=timeout)
     except OSError:
         logger.warning("git is not available")
-        return ""
+        return None
     except subprocess.TimeoutExpired:  # a dead network must not hang the command (ISSUE-078)
         logger.warning("git %s gave up after %s s", args[:1], timeout)
-        return ""
+        return None
     if res.returncode != 0:
         logger.debug("git %s failed: %s", args[:1], res.stderr.strip()[-200:])
-        return ""
+        return None
     return res.stdout.strip() if strip else res.stdout

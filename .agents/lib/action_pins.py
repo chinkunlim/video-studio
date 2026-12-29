@@ -51,6 +51,71 @@ def pinned_line(match: re.Match[str], sha: str, tag: str) -> str:
     return f"{match.group('lead')}{match.group('action')}@{sha}  # {tag}" + (f"; {note}" if note else "")
 
 
+def _indent(line: str) -> int:
+    """Number of leading spaces.
+
+    Args:
+        line: One line.
+
+    Returns:
+        The indent.
+    """
+    return len(line) - len(line.lstrip(" "))
+
+
+def _step_range(lines: list[str], at: int, key_col: int) -> tuple[int, int]:
+    """The lines of the step that contains line `at`.
+
+    Args:
+        lines: Workflow lines.
+        at: Index of a line inside the step.
+        key_col: Column of the step's keys (`uses:`, `with:`).
+
+    Returns:
+        `(first, end)`: index of the `- ` line and the index after the step's last line.
+    """
+    first = at
+    while first > 0 and not (lines[first].lstrip(" ").startswith("- ") and _indent(lines[first]) == key_col - 2):
+        first -= 1
+    end = at + 1
+    while end < len(lines) and (not lines[end].strip() or _indent(lines[end]) >= key_col):
+        end += 1
+    return first, end
+
+
+def keep_token_off_disk(lines: list[str]) -> tuple[list[str], int]:
+    """Add `persist-credentials: false` to every `actions/checkout` step that lacks it (ISSUE-080).
+
+    Args:
+        lines: Workflow lines (with line endings).
+
+    Returns:
+        The new lines and how many steps got the setting.
+    """
+    lines = list(lines)
+    added = 0
+    at = 0
+    while at < len(lines):
+        match = USES_RE.match(lines[at].rstrip("\n"))
+        if not match or match.group("action") != "actions/checkout":
+            at += 1
+            continue
+        key_col = len(match.group("lead")) - len(match.group("lead").lstrip(" -"))  # column of `uses:`
+        first, end = _step_range(lines, at, key_col)
+        step = lines[first:end]
+        if not any("persist-credentials" in line for line in step):
+            pad = " " * key_col
+            with_at = next((first + k for k, line in enumerate(step)
+                            if line.rstrip() == f"{pad}with:" or line.rstrip() == f"{' ' * (key_col - 2)}- with:"), None)
+            if with_at is None:
+                lines[end:end] = [f"{pad}with:\n", f"{pad}  persist-credentials: false\n"]
+            else:
+                lines.insert(with_at + 1, f"{pad}  persist-credentials: false\n")
+            added += 1
+        at = end + 1
+    return lines, added
+
+
 def refresh(root: Path, template_dir: Path, dry_run: bool) -> list[str]:
     """Pin the template's actions in every workflow of the project.
 
@@ -85,6 +150,10 @@ def refresh(root: Path, template_dir: Path, dry_run: bool) -> list[str]:
             lines[i] = pinned_line(match, sha, tag) + "\n"
             changed = True
             messages.append(f"🔧 {path.relative_to(root).as_posix()}：{action}@{ref[:12]} → {tag}")
+        lines, added = keep_token_off_disk(lines)
+        if added:
+            changed = True
+            messages.append(f"🔧 {path.relative_to(root).as_posix()}：actions/checkout 加上 persist-credentials: false（{added} 處，ISSUE-080）")
         if changed and not dry_run:
             path.write_text("".join(lines), encoding="utf-8")
             logger.info("workflow action pins refreshed file=%s", path.name)

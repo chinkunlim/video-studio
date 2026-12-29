@@ -148,7 +148,7 @@ def _masked_record(*args: _Any, **kwargs: _Any) -> logging.LogRecord:
         **kwargs: Same.
 
     Returns:
-        The record, with its message replaced by the masked text when anything was masked.
+        The record, with its message, traceback and stack text masked.
     """
     record = _PLAIN_RECORD_FACTORY(*args, **kwargs)
     try:
@@ -158,6 +158,10 @@ def _masked_record(*args: _Any, **kwargs: _Any) -> logging.LogRecord:
     cleaned = _redact(message)
     if cleaned != message:
         record.msg, record.args = cleaned, None
+    if record.exc_info:  # tracebacks too; formatters reuse exc_text (ISSUE-079)
+        record.exc_text = _redact(logging.Formatter().formatException(record.exc_info))
+    if record.stack_info:
+        record.stack_info = _redact(record.stack_info)
     return record
 
 

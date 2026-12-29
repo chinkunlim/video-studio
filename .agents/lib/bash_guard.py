@@ -29,6 +29,7 @@ SUBSTITUTION_RE = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
 ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*=.*")
 PYTHON_RE = re.compile(r"python(\d+(\.\d+)?)?")
 FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
+OTHER_NODE_TOOLS = {"yarn", "yarnpkg", "bun", "bunx", "corepack"}
 WIDE_TARGETS = {"", "~", "$HOME", "${HOME}", ".."}  # after stripping trailing `/` and `*`: `/` becomes ""
 VARIABLE_TARGET_RE = re.compile(r"\$\{?\w+\}?/?\*?")  # `rm -rf "$DATA_DIR"`: the folder is unknown here (ISSUE-075)
 HEREDOC_RE = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
@@ -213,6 +214,10 @@ def _git_verdict(args: list[str], fragment: str) -> Verdict:
         return Verdict("block", "RULE-CORE-010", "guard.blocked_hooks", fragment)
     if guard_paths.discards_work(rest):  # ISSUE-075: reset --hard, branch -D, clean -f …
         return Verdict("ask", "", "guard.ask_discard", fragment)
+    if sub.startswith("credential"):  # ISSUE-080: `git credential fill` prints the stored password
+        return Verdict("ask", "RULE-CORE-005", "guard.ask_secret", fragment)
+    if guard_paths.changes_remote(rest):  # ISSUE-080: a later push would go somewhere else
+        return Verdict("ask", "RULE-CORE-010", "guard.ask_remote", fragment)
     if sub != "push":
         return PASS
     if "--no-verify" in sub_args:
@@ -234,17 +239,20 @@ def _installer(name: str, args: list[str]) -> bool:
         args: Its arguments.
 
     Returns:
-        True for sudo, npm, npx, pip install, `python -m pip install`, `uv pip install` and `pnpm dlx`.
+        True for sudo, npm, npx, yarn, bun, corepack (ISSUE-079), pip install, `python -m pip install`,
+        `uv pip install`, `pnpm dlx` and `pnpm … -g`.
     """
     if name in {"sudo", "doas", "npm", "npx"}:
         return True
+    if name in OTHER_NODE_TOOLS:  # only pnpm manages Node packages (RULE-CORE-008)
+        return args not in (["--version"], ["-v"])
     if name in {"pip", "pip3"}:
         return "install" in args
     if PYTHON_RE.fullmatch(name):
         return args[:2] == ["-m", "pip"] and "install" in args
     if name == "uv":
         return args[:2] == ["pip", "install"]
-    return name == "pnpm" and args[:1] == ["dlx"]
+    return name == "pnpm" and (args[:1] == ["dlx"] or bool({"-g", "--global"} & set(args)))  # ISSUE-080: -g
 
 
 def _wide_delete(name: str, args: list[str]) -> bool:
@@ -342,6 +350,8 @@ def judge_words(words: list[str]) -> Verdict:
         return Verdict("ask", "", "guard.ask_project_code", fragment)
     if _wide_delete(name, args):
         return Verdict("ask", "", "guard.ask_destructive", fragment)
+    if guard_paths.deletes_unknown(words, name, args):  # ISSUE-079, decision S9
+        return Verdict("ask", "", "guard.ask_bulk_delete", fragment)
     return _extra_verdict(words, name, args, fragment)
 
 
@@ -359,7 +369,8 @@ def _extra_verdict(words: list[str], name: str, args: list[str], fragment: str) 
     """
     if guard_paths.touches_protected(words, name):
         return Verdict("ask", "RULE-CORE-017", "guard.ask_protected", fragment)
-    if guard_paths.reads_secret(words) or guard_paths.reads_keychain(name, args):
+    if guard_paths.reads_secret(words) or guard_paths.reads_keychain(name, args) \
+            or guard_paths.prints_credentials(name, args):
         return Verdict("ask", "RULE-CORE-005", "guard.ask_secret", fragment)
     if guard_paths.uploads(name, args):
         return Verdict("ask", "RULE-CORE-017", "guard.ask_upload", fragment)

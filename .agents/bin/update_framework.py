@@ -585,6 +585,13 @@ def main(argv: list[str] | None = None) -> int:
     placed = log_redaction.place_rules(ROOT, template_dir)
     if placed:
         print(t("update.redaction_placed", ROOT, paths=", ".join(x.relative_to(ROOT).as_posix() for x in placed)))
+    refreshed = log_redaction.refresh(ROOT, template_dir)  # ISSUE-079: unchanged earlier copies only
+    if refreshed:
+        print(t("update.redaction_refreshed", ROOT, paths=", ".join(x.relative_to(ROOT).as_posix() for x in refreshed)))
+    edited = [x for x in log_redaction.targets(ROOT) if "modified" in (x.rules_state, x.hook_state)]
+    if edited:
+        print(t("update.redaction_edited", ROOT,
+                paths=", ".join(x.logging_setup.parent.relative_to(ROOT).as_posix() for x in edited)))
     adopted = adopt_scale(ROOT)
     if adopted:
         print(adopted)

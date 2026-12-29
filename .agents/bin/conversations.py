@@ -120,6 +120,27 @@ def keep_days(config: dict) -> int:
         return KEEP_DAYS
 
 
+def positive_days(text: str) -> int:
+    """Parse `--older-than`: a positive number of days (ISSUE-079: 0 or less would list every record).
+
+    Args:
+        text: The argument.
+
+    Returns:
+        The number of days.
+
+    Raises:
+        argparse.ArgumentTypeError: When it is not a whole number above 0.
+    """
+    try:
+        days = int(text)
+    except ValueError:
+        days = 0
+    if days < 1:
+        raise argparse.ArgumentTypeError(t('conversations.bad_age', ROOT))
+    return days
+
+
 def old_records(before: str) -> list[Path]:
     """Conversation records dated before a day.
 
@@ -214,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     p_prune = sub.add_parser("prune", help="刪除舊的對話紀錄（預設只預覽；--yes 才刪，需使用者確認）")
     when = p_prune.add_mutually_exclusive_group(required=True)
     when.add_argument("--before", help="YYYY-MM-DD")
-    when.add_argument("--older-than", type=int, metavar="DAYS", help="超過幾天的紀錄（保留期預設 90 天）")
+    when.add_argument("--older-than", type=positive_days, metavar="DAYS", help="超過幾天的紀錄（保留期預設 90 天）")
     p_prune.add_argument("--yes", action="store_true", help="真的刪除")
     p_redact = sub.add_parser("redact", help="用目前的遮蔽規則重新遮蔽既有紀錄（ISSUE-078）")
     p_redact.add_argument("--yes", action="store_true", help="真的改寫（預設只算有幾個檔案會變）")

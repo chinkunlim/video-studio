@@ -10,6 +10,7 @@ Purpose:
 from __future__ import annotations
 
 import logging
+import os
 import posixpath
 import re
 
@@ -20,10 +21,15 @@ PROTECTED = (".agents/hooks/", ".git/hooks/", ".claude/settings.json", ".claude/
              ".agents/lib/bash_guard.py", ".agents/lib/guard_paths.py", ".agents/bin/guard_bash.py",
              # ISSUE-075 (S7): what the hooks run, CI (it sees the repository's secrets) and the MCP servers
              ".agents/bin/check_staged.py", ".agents/bin/check_commit_msg.py", ".agents/bin/push_scan.py",
-             ".agents/skills/code-review-guard/scripts/review_guard.py", ".github/workflows/", ".mcp.json")
+             ".agents/skills/code-review-guard/scripts/review_guard.py", ".github/workflows/", ".mcp.json",
+             ".git/config", ".gitconfig")  # ISSUE-081: an edit there turns hooks off or redirects pushes
 READ_ONLY = {"cat", "less", "more", "head", "tail", "grep", "rg", "wc", "diff", "ls", "stat", "file", "git", "bat"}
 SECRET_RE = re.compile(r"(^|/)(secrets\.env|\.env|\.env\.local|id_[a-z0-9]+|credentials(\.json)?)$|(^|/)\.(ssh|aws)(/|$)"
-                       r"|(^|/)\.config(/[^/]+)?/?$")  # `grep -r TOKEN ~/.config` reads every secrets.env (ISSUE-075)
+                       r"|(^|/)\.config(/[^/]+)?/?$"  # `grep -r TOKEN ~/.config` reads every secrets.env (ISSUE-075)
+                       # ISSUE-080: other tools' login tokens
+                       r"|(^|/)(\.netrc|\.git-credentials)$|(^|/)\.config/gh/hosts\.ya?ml$"
+                       r"|^(~|\$\{?HOME\}?|/(Users|home)/[^/]+)/\.(npmrc|pypirc)$"  # a project's own .npmrc holds settings
+                       r"|(^|/)\.docker/config\.json$|(^|/)\.kube/config$")
 UPLOAD_FLAGS = {"-T", "--upload-file", "--post-file", "--body-file"}
 HOOKS_ENV_RE = re.compile(r"(?i)^GIT_CONFIG_(KEY_\d+|PARAMETERS)=.*core\.hookspath")
 KEYCHAIN_READS = {"find-generic-password", "find-internet-password"}
@@ -100,7 +106,7 @@ def hooks_path_change(args: list[str]) -> bool:
     keys = [i for i, a in enumerate(rest) if a.lower() == "core.hookspath"]
     if not keys:
         return False
-    if "--unset" in rest or "--unset-all" in rest:
+    if {"--unset", "--unset-all", "unset"} & set(rest):  # ISSUE-081: git 2.46 `git config unset <key>`
         return True
     value = rest[keys[0] + 1] if len(rest) > keys[0] + 1 else None
     return value is not None and _clean(value).rstrip("/") != HOOKS_DIR
@@ -247,3 +253,102 @@ def discards_work(rest: list[str]) -> bool:
     if sub == "stash":
         return args[:1] in (["drop"], ["clear"])
     return sub == "update-ref"
+
+
+DELETERS = {"rm", "shred", "unlink", "rmdir"}
+CONFIG_WRITES = {"--unset", "--unset-all", "--add", "--replace-all", "--remove-section", "--rename-section"}
+CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l"}
+CONFIG_VALUE_FLAGS = {"--file", "-f", "--blob", "--type", "--default", "--comment", "--value"}
+CONFIG_WRITE_ACTIONS = {"set", "unset", "rename-section", "remove-section"}  # git 2.46 `git config <action>`
+CONFIG_ACTIONS = CONFIG_WRITE_ACTIONS | {"get", "list", "get-color", "get-colorbool"}
+REMOTE_KEY_RE = re.compile(r"remote\..+\.(push)?url|url\..+\.(push)?insteadof")
+
+
+def prints_credentials(name: str, args: list[str]) -> bool:
+    """Whether a command prints a stored login token (ISSUE-080).
+
+    Args:
+        name: Program name after normalising.
+        args: Its arguments.
+
+    Returns:
+        True for `gh auth token` and `gh auth status --show-token` / `-t`.
+    """
+    if name != "gh" or args[:1] != ["auth"]:
+        return False
+    return args[1:2] == ["token"] or (args[1:2] == ["status"] and bool({"--show-token", "-t"} & set(args)))
+
+
+def _config_words(args: list[str]) -> list[str]:
+    """The words of a `git config` call that are not options or option values, lower-cased.
+
+    Args:
+        args: `git config`'s arguments.
+
+    Returns:
+        The action (`set`, `unset`, `get` …, when given), the key and the value, in order.
+    """
+    words: list[str] = []
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg in CONFIG_VALUE_FLAGS:  # `--file .git/config`: the next word is the option's value
+            skip = True
+        elif not arg.startswith("-"):
+            words.append(arg.lower())
+    return words
+
+
+def changes_remote(rest: list[str]) -> bool:
+    """Whether a git command changes where fetches and pushes go (ISSUE-080, ISSUE-081).
+
+    Args:
+        rest: git's subcommand and its arguments.
+
+    Returns:
+        True for `remote add|set-url|rename|remove|rm`, `config --edit` and `config` setting, unsetting or removing
+        `remote.*.url`, `remote.*.pushurl` or `url.*.insteadOf` / `pushInsteadOf`, in the old form and the
+        newer `git config set|unset` form, with or without `--file`.
+    """
+    if not rest:
+        return False
+    sub, args = rest[0], rest[1:]
+    if sub == "remote":
+        return args[:1] in (["add"], ["set-url"], ["rename"], ["remove"], ["rm"])
+    if sub != "config" or CONFIG_READS & set(args):
+        return False
+    words = _config_words(args)
+    if {"-e", "--edit"} & set(args) or words[:1] == ["edit"]:  # GIT_EDITOR can rewrite the whole file
+        return True
+    action = words.pop(0) if words and words[0] in CONFIG_ACTIONS else ""
+    if not words or action in CONFIG_ACTIONS - CONFIG_WRITE_ACTIONS:
+        return False
+    if action in ("rename-section", "remove-section") or {"--rename-section", "--remove-section"} & set(args):
+        return bool(re.match(r"(remote|url)\.", words[0]))
+    writes = bool(action) or len(words) > 1 or bool(CONFIG_WRITES & set(args))  # `git config <key>` alone reads
+    return writes and bool(REMOTE_KEY_RE.fullmatch(words[0]))
+
+
+def deletes_unknown(words: list[str], name: str, args: list[str]) -> bool:
+    """Whether a command deletes or overwrites files it does not name (ISSUE-079, decision S9).
+
+    Args:
+        words: The simple command as written (wrappers such as `xargs` included).
+        name: Program name after normalising.
+        args: Its arguments.
+
+    Returns:
+        True for `xargs rm`, `find -delete`, `find -exec rm`, `truncate`, `shred`, `dd of=<file>` and
+        `rsync --delete…` / `--remove-source-files`.
+    """
+    if name in DELETERS and "xargs" in {os.path.basename(word) for word in words}:
+        return True
+    if name == "find":
+        execs = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg in ("-exec", "-execdir", "-ok", "-okdir")]
+        return "-delete" in args or any(os.path.basename(cmd) in DELETERS for cmd in execs)
+    if name in ("truncate", "shred"):
+        return True
+    if name == "rsync":  # ISSUE-080: deletes what the destination has and the source does not
+        return any(arg.startswith("--delete") or arg in ("--del", "--remove-source-files") for arg in args)
+    return name == "dd" and any(arg.startswith("of=") and arg != "of=/dev/null" for arg in args)

@@ -92,6 +92,20 @@ def git(*args: str) -> str:
     return gitrun.out(ROOT, *args, strip=False)
 
 
+def git_checked(*args: str) -> str | None:
+    """Run git in the project root, telling a failure apart from empty output (ISSUE-079).
+
+    Args:
+        *args: git arguments.
+
+    Returns:
+        Standard output, or None when git failed.
+    """
+    import gitrun  # noqa: E402  (framework library: the one git runner)
+
+    return gitrun.checked(ROOT, *args, strip=False)
+
+
 def ranges_from_stdin(text: str) -> list[list[str]]:
     """Turn pre-push stdin lines into `git rev-list` arguments.
 
@@ -99,7 +113,9 @@ def ranges_from_stdin(text: str) -> list[list[str]]:
         text: Lines `<local ref> <local sha> <remote ref> <remote sha>`.
 
     Returns:
-        One argument list per pushed ref (deleted refs are skipped).
+        One argument list per pushed ref (deleted refs are skipped). A remote commit this clone does not
+        have (someone else pushed) cannot bound the range, so the scan covers every commit no remote branch
+        has yet (ISSUE-079).
     """
     ranges = []
     for line in text.splitlines():
@@ -107,22 +123,27 @@ def ranges_from_stdin(text: str) -> list[list[str]]:
         if len(parts) != 4 or parts[1] == ZERO:
             continue
         local, remote = parts[1], parts[3]
-        ranges.append([f"{remote}..{local}"] if remote != ZERO else [local, "--not", "--remotes"])
+        known = remote != ZERO and git_checked("cat-file", "-e", f"{remote}^{{commit}}") is not None
+        ranges.append([f"{remote}..{local}"] if known else [local, "--not", "--remotes"])
     return ranges
 
 
-def outgoing_commits(ranges: list[list[str]]) -> list[str]:
+def outgoing_commits(ranges: list[list[str]]) -> list[str] | None:
     """List the commits that would be pushed, oldest first, without duplicates.
 
     Args:
         ranges: Output of `ranges_from_stdin()` or `[["A..B"]]`.
 
     Returns:
-        Commit ids.
+        Commit ids, or None when git could not list them (the caller blocks the push: ISSUE-079).
     """
     seen: list[str] = []
     for args in ranges:
-        for sha in git("rev-list", "--reverse", *args).split():
+        listed = git_checked("rev-list", "--reverse", *args)
+        if listed is None:
+            logger.warning("rev-list failed for %s", args)
+            return None
+        for sha in listed.split():
             if sha not in seen:
                 seen.append(sha)
     return seen
@@ -148,10 +169,13 @@ def scan_commit_fallback(sha: str) -> list[Finding]:
         sha: Commit id.
 
     Returns:
-        Findings in that commit.
+        Findings in that commit; a commit git cannot show is reported as one finding (fail closed, ISSUE-079).
     """
-    findings, path, line_no = [], "", 0
-    diff = git("show", "--format=", "--unified=0", "--no-color", "--no-renames", "--no-ext-diff", sha)
+    findings: list[Finding] = []
+    path, line_no = "", 0
+    diff = git_checked("show", "--format=", "--unified=0", "--no-color", "--no-renames", "--no-ext-diff", sha)
+    if diff is None:
+        return [Finding(sha, "-", 0, "secret", "git show failed", "-")]
     for raw in diff.splitlines():
         if raw.startswith("+++ "):
             path = raw[6:] if raw.startswith("+++ b/") else ""
@@ -318,6 +342,9 @@ def run(ranges: list[list[str]]) -> int:
         1 when the push must be blocked, else 0.
     """
     commits = outgoing_commits(ranges)
+    if commits is None:
+        print(t('push.scan_unreadable', ROOT, detail=" ".join(" ".join(r) for r in ranges)[:120]))
+        return 1
     if not commits:
         return 0
     exe = shutil.which("gitleaks")

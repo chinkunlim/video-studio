@@ -135,6 +135,8 @@ def ci_issues(text: str, has_python: bool, has_node: bool) -> list[str]:
     unpinned = [m.group(1) for m in re.finditer(r"uses:\s*([^\s#]+)", text) if not SHA_RE.search(m.group(1))]
     if unpinned:
         gaps.append(f"actions 未以 commit SHA 鎖版：{', '.join(sorted(set(unpinned)))}")
+    if len(re.findall(r"actions/checkout@", text)) > len(re.findall(r"persist-credentials:\s*false", text)):
+        gaps.append("actions/checkout 沒有設 `persist-credentials: false`（GitHub token 會留在 .git/config，ISSUE-080）")
     if has_python and "pip-audit" not in text:
         gaps.append("缺少 pip-audit 依賴稽核")
     if has_python and "pip-licenses" not in text:
